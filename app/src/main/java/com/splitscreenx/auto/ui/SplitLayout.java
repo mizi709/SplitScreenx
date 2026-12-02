@@ -357,6 +357,12 @@ public class SplitLayout extends FrameLayout implements DividerView.Callback, Pa
             setNavFraction(2f / 3f);
             closeOverlay();
         }));
+        boolean hide = prefs.hideCarMode();
+        layoutRow.addView(Ui.button(c, hide ? "Car mode: DISEMBUNYI ✓" : "Car mode: BIASA", v -> {
+            prefs.setHideCarMode(!hide);
+            toggleCarMode(!hide);
+            closeOverlay();
+        }));
         if (maximizedSlot >= 0) {
             layoutRow.addView(Ui.accentButton(c, "⧉ Pisah semula", v -> {
                 setMaximized(-1);
@@ -373,6 +379,29 @@ public class SplitLayout extends FrameLayout implements DividerView.Callback, Pa
         sv.addView(box);
         sv.setBackground(Ui.rounded(Ui.CARD, Ui.dp(c, 18), Ui.CARD_STROKE, Ui.dp(c, 1)));
         showOverlay(sv, 760);
+    }
+
+    /**
+     * Hiding applies immediately (apps in the panes switch back to their phone UI). Restoring is
+     * NOT forced from here: car mode enabled by the shell would outlive the Android Auto session
+     * and leave the phone stuck in car mode; Android Auto turns it on again on its next connection.
+     */
+    private void toggleCarMode(boolean hide) {
+        if (!hide) {
+            com.splitscreenx.auto.L.i("Car mode hiding off; Android Auto restores car mode on next connection");
+            return;
+        }
+        com.splitscreenx.auto.bridge.ISplitService svc = ShellBridge.get().service();
+        if (svc == null) return;
+        ShellBridge.IO.execute(() -> {
+            try {
+                prefs.markCarModeDisabled();
+                String r = svc.carMode(com.splitscreenx.auto.bridge.ISplitService.CAR_MODE_DISABLE);
+                com.splitscreenx.auto.L.i("Car mode hidden: " + r);
+            } catch (Exception e) {
+                com.splitscreenx.auto.L.w("carMode toggle: " + e);
+            }
+        });
     }
 
     private View paneRow(PaneView pane, String side) {
@@ -408,6 +437,13 @@ public class SplitLayout extends FrameLayout implements DividerView.Callback, Pa
         }));
         buttons.addView(Ui.button(c, "⟲ Paksa mula", v -> {
             pane.relaunch(true);
+            closeOverlay();
+        }));
+        boolean testing = pane.component() != null
+                && pane.component().endsWith(com.splitscreenx.auto.TestPatternActivity.class.getName());
+        buttons.addView(Ui.button(c, testing ? "↩ App asal" : "🧪 Uji video", v -> {
+            if (testing) pane.restoreSavedApp();
+            else pane.runVideoTest();
             closeOverlay();
         }));
         boolean isMax = maximizedSlot == pane.slot;

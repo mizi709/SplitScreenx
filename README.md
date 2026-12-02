@@ -132,6 +132,19 @@ Secara lokal (Android SDK + JDK 17):
 
 `--update-ownership` sengaja **tidak** digunakan. Pilihan itu menjadikan "Play Store" pemilik kemas kini, dan sideload seterusnya boleh disekat.
 
+### v1.2.0: peta Waze kosong & video YT Auto tidak keluar (audio sahaja)
+
+**Punca:** Android Auto menghidupkan *car mode* (`UI_MODE_TYPE_CAR`) pada telefon. App yang ada sokongan Android Auto, seperti **Waze** dan **YT Auto**, membaca status ini lalu menukar UI telefon mereka kepada mod "companion":
+* Waze memaparkan senarai arahan/laporan tanpa peta, kerana peta dijangka dipaparkan di skrin AA Waze sendiri.
+* YT Auto memaparkan kawalan player tanpa video, kerana video dijangka dipaparkan dalam app AA YT Auto sendiri.
+
+**Pembetulan:**
+* Tetapan baharu **"Sembunyikan car mode"** (lalai ON). Sebelum app dilancarkan ke panel, bridge mematikan car mode melalui Shizuku (`cmd uimode car no`, dengan fallback `IUiModeManager`). Togol juga ada dalam menu kereta.
+* Car mode **tidak** dihidupkan semula oleh shell. Car mode yang diaktifkan oleh shell akan kekal walaupun selepas AA diputuskan, jadi Android Auto sendiri yang memulihkannya pada sambungan seterusnya.
+* Pengaman: jika AA memulakan semula SplitScreenX dalam masa 20 saat selepas car mode dimatikan, ciri ini dimatikan secara automatik untuk mengelakkan gelung.
+* **🧪 Uji video** (menu → panel): `TestPatternActivity` melukis jalur warna bergerak dalam SurfaceView, iaitu jenis lapisan yang sama digunakan oleh pemain video dan peta GL. Jika jalur bergerak, pipeline panel berfungsi, dan sebarang masalah video datang daripada app itu sendiri.
+* App kita sendiri tidak akan sesekali di-force-stop atau dipindahkan oleh logik launch.
+
 ## 8. Had yang diketahui (jujur)
 
 | Isu | Sebab | Mitigasi |

@@ -100,6 +100,26 @@ public final class Prefs {
         sp.edit().putBoolean("close_on_exit", v).apply();
     }
 
+    /**
+     * Turn the phone's car mode off while the split screen runs, so apps in the panes (Waze,
+     * YT Auto, …) show their normal phone UI (map / video) instead of an Android Auto companion UI.
+     */
+    public boolean hideCarMode() {
+        return sp.getBoolean("hide_car_mode", true);
+    }
+
+    public void setHideCarMode(boolean v) {
+        sp.edit().putBoolean("hide_car_mode", v).apply();
+    }
+
+    public long lastCarModeDisable() {
+        return sp.getLong("car_mode_disabled_at", 0);
+    }
+
+    public void markCarModeDisabled() {
+        sp.edit().putLong("car_mode_disabled_at", System.currentTimeMillis()).apply();
+    }
+
     /** One-time acknowledgement that the user takes responsibility for use in the vehicle. */
     public boolean disclaimerAccepted() {
         return sp.getBoolean("disclaimer_v1", false);

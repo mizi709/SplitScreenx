@@ -333,6 +333,8 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
                 v -> prefs.setDensity(Prefs.SLOT_MEDIA, v / 100f)), topLp(6));
         c.addView(slider("Resolusi render (rendah = lebih lancar)", 50, 150, Math.round(prefs.resolution() * 100), "%",
                 v -> prefs.setResolution(v / 100f)), topLp(6));
+        c.addView(toggle("Sembunyikan car mode daripada app dalam panel (Waze tunjuk peta, YT Auto tunjuk video)",
+                prefs.hideCarMode(), prefs::setHideCarMode), topLp(6));
         c.addView(toggle("Papan kekunci muncul di skrin kereta", prefs.imeOnCar(), prefs::setImeOnCar), topLp(6));
         c.addView(toggle("Pindahkan app yang sudah terbuka ke panel (kekalkan lagu / navigasi)",
                 prefs.moveExisting(), prefs::setMoveExisting), topLp(6));
@@ -453,7 +455,13 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
                         + "  • Seret pembahagi tengah untuk ubah saiz (snap 1/3, 1/2, 2/3).\n"
                         + "  • Ketik pembahagi → menu: Back, Tukar app, Buka semula, Skrin penuh, Tukar kiri/kanan.\n"
                         + "  • Butang Back kereta dihantar ke panel yang terakhir disentuh.\n\n"
-                        + "D. Jika panel hitam / app tak muncul\n"
+                        + "D. Peta kosong (Waze) atau video tak keluar (audio sahaja)\n"
+                        + "  • Punca: app tu tukar ke mod \"companion Android Auto\" bila car mode aktif. "
+                        + "Pastikan tetapan \"Sembunyikan car mode\" ON (atau menu kereta → Car mode: DISEMBUNYI).\n"
+                        + "  • Menu → 🧪 Uji video: jika jalur warna bergerak, panel kita OK dan masalah ialah app itu sendiri.\n"
+                        + "  • Untuk video, pemain yang render dalam UI telefon paling serasi: YouTube / ReVanced, "
+                        + "NewPipe, LibreTube, SmartTube, VLC, Fermata.\n\n"
+                        + "E. Jika panel hitam / app tak muncul\n"
                         + "  • Menu → ⟲ Paksa mula. Android 10–12: biarkan telefon tidak berkunci.\n"
                         + "  • Salin Log diagnostik + Log bridge dan hantar untuk analisis."
         );

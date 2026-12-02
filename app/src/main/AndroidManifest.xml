@@ -41,6 +41,17 @@
             android:screenOrientation="sensorLandscape"
             android:theme="@style/Theme.SplitX.Fullscreen" />
 
+        <!-- Pane self-test (SurfaceView layer). Own task affinity so it never joins the
+             MainActivity task on the phone screen. Exported so the shell can start it. -->
+        <activity
+            android:name=".TestPatternActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|density|uiMode"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:resizeableActivity="true"
+            android:taskAffinity="com.splitscreenx.auto.testpattern"
+            android:theme="@style/Theme.SplitX.Fullscreen" />
+
         <!-- Android Auto (legacy projection API, aauto-sdk) -->
         <activity
             android:name=".car.SplitCarActivity"

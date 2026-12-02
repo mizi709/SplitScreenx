@@ -18,7 +18,7 @@ import android.view.Surface;
 public interface ISplitService extends IInterface {
 
     String DESCRIPTOR = "com.splitscreenx.auto.bridge.ISplitService";
-    int PROTOCOL_VERSION = 2;
+    int PROTOCOL_VERSION = 3;
 
     /** Shizuku sends this code when the user service must exit. */
     int TX_DESTROY = 16777115;
@@ -35,6 +35,12 @@ public interface ISplitService extends IInterface {
     int TX_INJECT_KEY = IBinder.FIRST_CALL_TRANSACTION + 9;    // oneway
     int TX_LOG = IBinder.FIRST_CALL_TRANSACTION + 10;
     int TX_REINSTALL_AS_STORE = IBinder.FIRST_CALL_TRANSACTION + 11;
+    int TX_CAR_MODE = IBinder.FIRST_CALL_TRANSACTION + 12;
+
+    // carMode ops
+    int CAR_MODE_QUERY = 0;
+    int CAR_MODE_ENABLE = 1;
+    int CAR_MODE_DISABLE = 2;
 
     // createDisplay options
     int DISPLAY_OPT_IME_LOCAL = 1;          // show the soft keyboard on the virtual display
@@ -77,6 +83,14 @@ public interface ISplitService extends IInterface {
      * KingInstaller. The calling app process is killed by the package manager afterwards.
      */
     String reinstallAsStore(String packageName, String apkPath) throws RemoteException;
+
+    /**
+     * Query / change the phone's car mode (UI_MODE_TYPE_CAR, switched on by Android Auto).
+     * Apps such as Waze or YT Auto read it and swap their phone UI for a "companion" UI
+     * (no map / no video) while it is on.
+     * @return "carMode=true|false|?" plus command output
+     */
+    String carMode(int op) throws RemoteException;
 
     abstract class Stub extends Binder implements ISplitService {
 
@@ -206,6 +220,13 @@ public interface ISplitService extends IInterface {
                     String pkg = data.readString();
                     String path = data.readString();
                     String r = reinstallAsStore(pkg, path);
+                    reply.writeNoException();
+                    reply.writeString(r);
+                    return true;
+                }
+                case TX_CAR_MODE: {
+                    data.enforceInterface(DESCRIPTOR);
+                    String r = carMode(data.readInt());
                     reply.writeNoException();
                     reply.writeString(r);
                     return true;
@@ -381,6 +402,21 @@ public interface ISplitService extends IInterface {
                 remote.transact(TX_INJECT_MOTION, d, null, IBinder.FLAG_ONEWAY);
             } finally {
                 d.recycle();
+            }
+        }
+
+        @Override
+        public String carMode(int op) throws RemoteException {
+            Parcel d = Parcel.obtain(), r = Parcel.obtain();
+            try {
+                d.writeInterfaceToken(DESCRIPTOR);
+                d.writeInt(op);
+                remote.transact(TX_CAR_MODE, d, r, 0);
+                r.readException();
+                return r.readString();
+            } finally {
+                d.recycle();
+                r.recycle();
             }
         }
 

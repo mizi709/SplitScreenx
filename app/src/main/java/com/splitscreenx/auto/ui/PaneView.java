@@ -232,6 +232,17 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
         else ensureSession();
     }
 
+    /** Shows the SurfaceView test pattern in this pane (not saved). */
+    public void runVideoTest() {
+        setComponent(getContext().getPackageName() + "/" + com.splitscreenx.auto.TestPatternActivity.class.getName());
+    }
+
+    /** Back to the app saved for this pane (after a test). */
+    public void restoreSavedApp() {
+        String saved = prefs.component(slot);
+        if (saved != null && !saved.equals(component)) setComponent(saved);
+    }
+
     public void relaunch(boolean forceStop) {
         if (displayId > 0) launchCurrent(forceStop);
         else ensureSession();
@@ -275,10 +286,14 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
         final int w0 = vdW, h0 = vdH, dpi0 = dpi;
         int opts = (prefs.imeOnCar() ? ISplitService.DISPLAY_OPT_IME_LOCAL : 0)
                 | (prefs.closeOnExit() ? ISplitService.DISPLAY_OPT_DESTROY_ON_RELEASE : 0);
+        final boolean hideCarMode = prefs.hideCarMode();
         showOverlay("Membuka " + label() + "…", AppList.icon(getContext(), component), null, null, null);
         run(() -> {
             String r;
             try {
+                // Before the app starts: with car mode on, Waze / YT Auto & co. show an Android
+                // Auto "companion" UI (no map, no video) instead of their normal phone UI.
+                if (hideCarMode && svc != null) hideCarMode(svc);
                 r = svc == null ? "ERR:bridge not ready"
                         : svc.createDisplay("SplitScreenX-" + slot, s, w0, h0, dpi0, opts, bridge.clientToken());
             } catch (Exception e) {
@@ -287,6 +302,23 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
             final String result = r;
             main.post(() -> onDisplayCreated(gen, svc, result));
         });
+    }
+
+    private static final Object CAR_MODE_LOCK = new Object();
+
+    /** Idempotent; both panes may call it. Runs on a pane worker thread. */
+    private void hideCarMode(ISplitService svc) {
+        synchronized (CAR_MODE_LOCK) {
+            try {
+                String q = svc.carMode(ISplitService.CAR_MODE_QUERY);
+                if (q.startsWith("carMode=true")) {
+                    prefs.markCarModeDisabled();
+                    L.i("Hiding car mode from pane apps: " + svc.carMode(ISplitService.CAR_MODE_DISABLE));
+                }
+            } catch (Exception e) {
+                L.w("carMode: " + e);
+            }
+        }
     }
 
     private void onDisplayCreated(int gen, ISplitService svc, String result) {
@@ -340,7 +372,8 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
         final String comp = component;
         final ISplitService svc = bridge.service();
         final int user = Process.myUid() / 100000;
-        int opts = (prefs.moveExisting() ? ISplitService.LAUNCH_OPT_MOVE_EXISTING : 0)
+        boolean own = comp.startsWith(getContext().getPackageName() + "/");
+        int opts = own ? 0 : (prefs.moveExisting() ? ISplitService.LAUNCH_OPT_MOVE_EXISTING : 0)
                 | (forceStop ? ISplitService.LAUNCH_OPT_FORCE_STOP : 0)
                 | (prefs.autoForce() ? ISplitService.LAUNCH_OPT_AUTO_FORCE : 0);
         showOverlay("Membuka " + label() + "…", AppList.icon(getContext(), comp), null, null, null);

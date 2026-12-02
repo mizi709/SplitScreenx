@@ -371,9 +371,11 @@ public class SplitUserService extends ISplitService.Stub {
         if (cn == null) return "ERR:invalid component";
         String pkg = cn.getPackageName();
         String user = String.valueOf(Math.max(0, userId));
-        boolean move = (options & LAUNCH_OPT_MOVE_EXISTING) != 0;
-        boolean force = (options & LAUNCH_OPT_FORCE_STOP) != 0;
-        boolean autoForce = (options & LAUNCH_OPT_AUTO_FORCE) != 0 && !force;
+        boolean own = pkg.equals(com.splitscreenx.auto.BuildConfig.APPLICATION_ID);
+        // Never force-stop or move our own app: that would kill the car UI / pull the phone UI in.
+        boolean move = (options & LAUNCH_OPT_MOVE_EXISTING) != 0 && !own;
+        boolean force = (options & LAUNCH_OPT_FORCE_STOP) != 0 && !own;
+        boolean autoForce = (options & LAUNCH_OPT_AUTO_FORCE) != 0 && !force && !own;
 
         if (force) {
             exec("/system/bin/am", "force-stop", "--user", user, pkg);
@@ -511,6 +513,50 @@ public class SplitUserService extends ISplitService.Stub {
         }
         Object r = m.invoke(atm);
         return r instanceof List ? (List<?>) r : new ArrayList<>();
+    }
+
+    // ---------------------------------------------------------------- car mode
+
+    @Override
+    public String carMode(int op) {
+        String out = "";
+        if (op == CAR_MODE_DISABLE) {
+            out = exec("/system/bin/cmd", "uimode", "car", "no").trim();
+            if (Boolean.TRUE.equals(carModeEnabled())) out += " | " + disableCarModeReflect();
+        } else if (op == CAR_MODE_ENABLE) {
+            out = exec("/system/bin/cmd", "uimode", "car", "yes").trim();
+        }
+        Boolean on = carModeEnabled();
+        String r = "carMode=" + (on == null ? "?" : on) + (out.isEmpty() ? "" : " (" + out.replace('\n', ' ') + ")");
+        if (op != CAR_MODE_QUERY) log("I", "carMode op=" + op + " -> " + r);
+        return r;
+    }
+
+    private static Boolean carModeEnabled() {
+        String d = exec("/system/bin/dumpsys", "uimode");
+        java.util.regex.Matcher m = Pattern.compile("mCarModeEnabled=(true|false)").matcher(d);
+        if (m.find()) return Boolean.parseBoolean(m.group(1));
+        return null;
+    }
+
+    /** Fallback when "cmd uimode car no" does not clear a prioritized car mode. */
+    private static String disableCarModeReflect() {
+        try {
+            Class<?> sm = Class.forName("android.os.ServiceManager");
+            IBinder b = (IBinder) sm.getMethod("getService", String.class).invoke(null, "uimode");
+            Object um = Class.forName("android.app.IUiModeManager$Stub").getMethod("asInterface", IBinder.class).invoke(null, b);
+            try {
+                // UiModeManager.DISABLE_CAR_MODE_ALL_PRIORITIES = 2
+                um.getClass().getMethod("disableCarModeByCallingPackage", int.class, String.class)
+                        .invoke(um, 2, "com.android.shell");
+                return "reflect:all-priorities";
+            } catch (NoSuchMethodException e) {
+                um.getClass().getMethod("disableCarMode", int.class).invoke(um, 0);
+                return "reflect:legacy";
+            }
+        } catch (Throwable t) {
+            return "reflect failed: " + unwrap(t);
+        }
     }
 
     // ---------------------------------------------------------------- self re-install

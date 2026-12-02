@@ -31,6 +31,14 @@ public class SplitCarActivity extends CarActivity {
         // activity would tear down the virtual displays.
         setIgnoreConfigChanges(0xFFFFFFFF);
         try {
+            // Safety net: if Android Auto restarted us within 20 s of hiding car mode, it may be
+            // reacting badly to it on this phone; switch the feature off instead of looping.
+            com.splitscreenx.auto.Prefs prefs = new com.splitscreenx.auto.Prefs(this);
+            long since = System.currentTimeMillis() - prefs.lastCarModeDisable();
+            if (prefs.hideCarMode() && since >= 0 && since < 20_000) {
+                prefs.setHideCarMode(false);
+                L.w("Car activity restarted " + since + " ms after hiding car mode; feature turned off");
+            }
             ShellBridge.get().start();
             layout = new SplitLayout(this);
             setContentView(layout);
