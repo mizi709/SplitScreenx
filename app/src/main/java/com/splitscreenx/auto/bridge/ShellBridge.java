@@ -57,11 +57,28 @@ public final class ShellBridge {
     private boolean binding;
     private boolean started;
     private String serviceInfo = "";
+    private int bindAttempts;
+
+    /** If Shizuku never answers a bind (seen after Shizuku restarts), unbind and try again. */
+    private final Runnable bindWatchdog = this::onBindTimeout;
+
+    private void onBindTimeout() {
+        if (binding && service == null) {
+            L.w("Shizuku user service did not connect in time, retrying (attempt " + bindAttempts + ")");
+            try {
+                Shizuku.unbindUserService(args, connection, bindAttempts >= 2);
+            } catch (Throwable ignored) {
+            }
+            binding = false;
+            evaluate();
+        }
+    }
 
     private final ServiceConnection connection = new ServiceConnection() {
         @Override
         public void onServiceConnected(ComponentName name, IBinder binder) {
             binding = false;
+            main.removeCallbacks(bindWatchdog);
             if (binder == null || !binder.pingBinder()) {
                 L.w("Shizuku user service returned a dead binder");
                 evaluate();
@@ -79,6 +96,7 @@ public final class ShellBridge {
                 L.e("Bridge link failed", e);
             }
             service = s;
+            bindAttempts = 0;
             L.i("Bridge connected: " + serviceInfo);
             setState(State.READY);
         }
@@ -148,11 +166,15 @@ public final class ShellBridge {
         setState(State.CONNECTING);
         if (!binding) {
             binding = true;
+            bindAttempts++;
+            main.removeCallbacks(bindWatchdog);
+            main.postDelayed(bindWatchdog, 12_000);
             try {
                 L.i("Binding Shizuku user service (Shizuku v" + Shizuku.getVersion() + ", uid " + Shizuku.getUid() + ")");
                 Shizuku.bindUserService(args, connection);
             } catch (Throwable t) {
                 binding = false;
+                main.removeCallbacks(bindWatchdog);
                 L.e("bindUserService failed", t);
                 main.postDelayed(this::evaluate, 3000);
             }

@@ -3,6 +3,7 @@ package com.splitscreenx.auto.ui;
 import android.content.Context;
 import android.graphics.Color;
 import android.graphics.Matrix;
+import android.graphics.Outline;
 import android.graphics.SurfaceTexture;
 import android.graphics.drawable.Drawable;
 import android.os.Handler;
@@ -16,6 +17,7 @@ import android.view.MotionEvent;
 import android.view.Surface;
 import android.view.TextureView;
 import android.view.View;
+import android.view.ViewOutlineProvider;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -27,6 +29,9 @@ import com.splitscreenx.auto.L;
 import com.splitscreenx.auto.Prefs;
 import com.splitscreenx.auto.bridge.ISplitService;
 import com.splitscreenx.auto.bridge.ShellBridge;
+
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * One split pane: a TextureView whose Surface is handed to a trusted virtual display owned by
@@ -52,6 +57,11 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
     private final Prefs prefs;
     private final ShellBridge bridge = ShellBridge.get();
     private final Handler main = new Handler(Looper.getMainLooper());
+    /**
+     * Per-pane worker: a slow launch (cold start, force-stop retry) in one pane must not delay
+     * surface/resize/release calls of the other pane. Order within a pane is preserved.
+     */
+    private final ExecutorService io;
     private final TextureView texture;
     private final LinearLayout overlay;
     private final ImageView overlayIcon;
@@ -74,6 +84,9 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
     private boolean closedOverlay;
     private int generation;
     private boolean pendingTransformReset;
+    private boolean pendingLaunch;
+    private boolean pendingForce;
+    private boolean hidden;
     private int framesSinceResize;
 
     private final Runnable commitResize = this::commitResize;
@@ -84,7 +97,20 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
         super(context);
         this.slot = slot;
         this.prefs = prefs;
+        io = Executors.newSingleThreadExecutor(r -> {
+            Thread t = new Thread(r, "splitx-pane-" + slot);
+            t.setDaemon(true);
+            return t;
+        });
         setBackgroundColor(Color.BLACK);
+        final float radius = Ui.dp(context, 14);
+        setOutlineProvider(new ViewOutlineProvider() {
+            @Override
+            public void getOutline(View view, Outline outline) {
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), radius);
+            }
+        });
+        setClipToOutline(true);
 
         texture = new TextureView(context);
         texture.setSurfaceTextureListener(this);
@@ -171,7 +197,7 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
         displayId = -1;
         if (id > 0) {
             final ISplitService svc = bridge.service();
-            ShellBridge.IO.execute(() -> {
+            run(() -> {
                 try {
                     if (svc != null) svc.releaseDisplay(id);
                 } catch (Exception e) {
@@ -179,6 +205,7 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
                 }
             });
         }
+        io.shutdown(); // already queued work (release) still runs
     }
 
     @Override
@@ -249,7 +276,7 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
         int opts = (prefs.imeOnCar() ? ISplitService.DISPLAY_OPT_IME_LOCAL : 0)
                 | (prefs.closeOnExit() ? ISplitService.DISPLAY_OPT_DESTROY_ON_RELEASE : 0);
         showOverlay("Membuka " + label() + "…", AppList.icon(getContext(), component), null, null, null);
-        ShellBridge.IO.execute(() -> {
+        run(() -> {
             String r;
             try {
                 r = svc == null ? "ERR:bridge not ready"
@@ -275,7 +302,7 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
             // pane was released / bridge restarted while creating: drop the orphan display
             if (id > 0 && svc != null) {
                 final int orphan = id;
-                ShellBridge.IO.execute(() -> {
+                run(() -> {
                     try {
                         svc.releaseDisplay(orphan);
                     } catch (Exception ignored) {
@@ -291,15 +318,21 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
         }
         displayId = id;
         L.i("Pane " + slot + ": display " + id + " " + vdW + "x" + vdH + "@" + dpi + " (" + result + ")");
-        if (surface == null) {
-            // surface vanished meanwhile; detach so the display keeps running headless
+        if (surface == null || hidden) {
+            // surface vanished meanwhile / pane hidden; keep the display running headless
             setRemoteSurface(null);
         }
         launchCurrent(false);
     }
 
     private void launchCurrent(boolean forceStop) {
-        if (displayId <= 0 || component == null || launching) return;
+        if (displayId <= 0 || component == null) return;
+        if (launching) {
+            // e.g. the user picked another app while the previous one was still opening
+            pendingLaunch = true;
+            pendingForce |= forceStop;
+            return;
+        }
         launching = true;
         closedOverlay = false;
         final int gen = generation;
@@ -311,7 +344,7 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
                 | (forceStop ? ISplitService.LAUNCH_OPT_FORCE_STOP : 0)
                 | (prefs.autoForce() ? ISplitService.LAUNCH_OPT_AUTO_FORCE : 0);
         showOverlay("Membuka " + label() + "…", AppList.icon(getContext(), comp), null, null, null);
-        ShellBridge.IO.execute(() -> {
+        run(() -> {
             String r;
             try {
                 r = svc == null ? "ERR:bridge not ready" : svc.launch(id, comp, user, opts);
@@ -324,6 +357,13 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
                 launching = false;
                 launchedAt = SystemClock.uptimeMillis();
                 L.i("Pane " + slot + ": launch " + comp + " -> " + result);
+                if (pendingLaunch) {
+                    boolean f = pendingForce;
+                    pendingLaunch = false;
+                    pendingForce = false;
+                    launchCurrent(f);
+                    return;
+                }
                 if (result.startsWith("OK")) {
                     hideOverlay();
                 } else if (result.startsWith("WARN")) {
@@ -346,7 +386,7 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
         final int id = displayId;
         final ISplitService svc = bridge.service();
         if (svc == null) return;
-        ShellBridge.IO.execute(() -> {
+        run(() -> {
             String top;
             try {
                 top = svc.topPackage(id);
@@ -414,7 +454,7 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
         if (surfaceTexture != null) surfaceTexture.setDefaultBufferSize(vdW, vdH);
         final int id = displayId, nw = vdW, nh = vdH, nd = dpi;
         final ISplitService svc = bridge.service();
-        ShellBridge.IO.execute(() -> {
+        run(() -> {
             try {
                 if (svc != null) svc.resizeDisplay(id, nw, nh, nd);
             } catch (Exception e) {
@@ -448,7 +488,7 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
         final ISplitService svc = bridge.service();
         if (id <= 0 || svc == null) return;
         final int nw = vdW, nh = vdH, nd = dpi;
-        ShellBridge.IO.execute(() -> {
+        run(() -> {
             try {
                 svc.setSurface(id, s);
                 if (s != null) svc.resizeDisplay(id, nw, nh, nd);
@@ -467,7 +507,7 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
         if (displayId > 0) {
             computeSize(w, h, false);
             st.setDefaultBufferSize(vdW, vdH);
-            setRemoteSurface(surface);
+            if (!hidden) setRemoteSurface(surface);
         } else {
             ensureSession();
         }
@@ -493,7 +533,7 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
         surfaceTexture = null;
         final int id = displayId;
         final ISplitService svc = bridge.service();
-        ShellBridge.IO.execute(() -> {
+        run(() -> {
             try {
                 // Keep the display (and the app state) alive without a surface.
                 if (id > 0 && svc != null) svc.setSurface(id, null);
@@ -535,26 +575,64 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
         float sx = (float) vdW / w, sy = (float) vdH / h;
         int n = ev.getPointerCount();
         MotionEvent.PointerProperties[] props = new MotionEvent.PointerProperties[n];
-        MotionEvent.PointerCoords[] coords = new MotionEvent.PointerCoords[n];
         for (int i = 0; i < n; i++) {
             props[i] = new MotionEvent.PointerProperties();
             ev.getPointerProperties(i, props[i]);
             props[i].toolType = MotionEvent.TOOL_TYPE_FINGER;
-            coords[i] = new MotionEvent.PointerCoords();
-            ev.getPointerCoords(i, coords[i]);
-            coords[i].x = clamp(coords[i].x * sx, vdW - 1);
-            coords[i].y = clamp(coords[i].y * sy, vdH - 1);
-            if (coords[i].pressure <= 0f) coords[i].pressure = 1f;
-            if (coords[i].size <= 0f) coords[i].size = 1f;
         }
-        MotionEvent m = MotionEvent.obtain(ev.getDownTime(), ev.getEventTime(), ev.getAction(), n, props, coords,
-                ev.getMetaState(), 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0);
+        // Keep the batched (historical) samples of MOVE events: smoother map panning / scrolling.
+        int hist = ev.getHistorySize();
+        MotionEvent m = null;
+        for (int hi = 0; hi <= hist; hi++) {
+            MotionEvent.PointerCoords[] coords = new MotionEvent.PointerCoords[n];
+            for (int i = 0; i < n; i++) {
+                coords[i] = new MotionEvent.PointerCoords();
+                if (hi < hist) ev.getHistoricalPointerCoords(i, hi, coords[i]);
+                else ev.getPointerCoords(i, coords[i]);
+                coords[i].x = clamp(coords[i].x * sx, vdW - 1);
+                coords[i].y = clamp(coords[i].y * sy, vdH - 1);
+                if (coords[i].pressure <= 0f) coords[i].pressure = 1f;
+                if (coords[i].size <= 0f) coords[i].size = 1f;
+            }
+            long t = hi < hist ? ev.getHistoricalEventTime(hi) : ev.getEventTime();
+            if (m == null) {
+                m = MotionEvent.obtain(ev.getDownTime(), t, ev.getAction(), n, props, coords,
+                        ev.getMetaState(), 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0);
+            } else {
+                m.addBatch(t, coords, ev.getMetaState());
+            }
+        }
         try {
             svc.injectMotion(displayId, m);
         } catch (Exception e) {
             L.w("injectMotion: " + e);
         } finally {
             m.recycle();
+        }
+    }
+
+    private void run(Runnable r) {
+        try {
+            io.execute(r);
+        } catch (java.util.concurrent.RejectedExecutionException e) {
+            // pane already released: still run cleanup work (e.g. Surface release) off the UI thread
+            ShellBridge.IO.execute(r);
+        }
+    }
+
+    /**
+     * Hidden panes (other pane maximized) must not keep a surface attached: an undrawn
+     * TextureView never returns its buffers, which can stall the virtual display's producer.
+     */
+    public void setHidden(boolean hide) {
+        if (hidden == hide) return;
+        hidden = hide;
+        if (displayId <= 0) return;
+        if (hide) {
+            setRemoteSurface(null);
+        } else if (surface != null && surfaceTexture != null) {
+            surfaceTexture.setDefaultBufferSize(vdW, vdH);
+            setRemoteSurface(surface);
         }
     }
 

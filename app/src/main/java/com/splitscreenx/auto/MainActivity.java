@@ -6,6 +6,7 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.InstallSourceInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Typeface;
 import android.os.Bundle;
@@ -80,6 +81,23 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
         refreshApps();
         refreshInstaller();
         refreshLog();
+        if (!prefs.disclaimerAccepted()) showDisclaimer();
+    }
+
+    private void showDisclaimer() {
+        new AlertDialog.Builder(this)
+                .setTitle("Penafian penggunaan")
+                .setMessage("SplitScreenX memaparkan app telefon (termasuk video) di skrin kereta melalui Android Auto "
+                        + "tanpa had kelajuan dari pihak app ini.\n\n"
+                        + "• Paparan video bertujuan untuk penumpang.\n"
+                        + "• Pemandu menanggung sepenuhnya risiko dan tanggungjawab penggunaan semasa kenderaan bergerak, "
+                        + "termasuk pematuhan undang-undang jalan raya.\n"
+                        + "• Pembangun tidak bertanggungjawab atas sebarang kemalangan, saman atau kerosakan.\n\n"
+                        + "Teruskan hanya jika anda bersetuju.")
+                .setCancelable(false)
+                .setPositiveButton("Saya faham & setuju", (d, w) -> prefs.setDisclaimerAccepted())
+                .setNegativeButton("Keluar", (d, w) -> finish())
+                .show();
     }
 
     @Override
@@ -100,7 +118,7 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
         statusText = Ui.text(this, "", 15, Ui.TEXT);
         c.addView(statusText);
         statusButtons = buttonRow();
-        c.addView(statusButtons, topLp(10));
+        c.addView(wrapScroll(statusButtons), topLp(10));
         installerText = Ui.text(this, "", 13, Ui.TEXT_DIM);
         c.addView(installerText, topLp(10));
         return c;
@@ -129,6 +147,9 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
         if (installed) {
             statusButtons.addView(Ui.button(this, "Buka Shizuku", v -> openApp(SHIZUKU_PKG)));
         }
+        if (st == ShellBridge.State.READY) {
+            statusButtons.addView(Ui.button(this, "Pasang semula sebagai Play Store", v -> reinstallAsStore()));
+        }
         statusButtons.addView(Ui.button(this, "Semak semula", v -> {
             b.evaluate();
             refreshStatus();
@@ -136,15 +157,86 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
     }
 
     private void refreshInstaller() {
-        String inst = installerOf(getPackageName());
-        boolean play = "com.android.vending".equals(inst);
-        String gearhead = isInstalled(GEARHEAD_PKG) ? "Android Auto dipasang." : "Android Auto tidak dijumpai.";
-        installerText.setText("Installer app ini: " + (inst == null ? "(tiada / ADB)" : inst)
-                + (play ? "  ✓ (Android Auto akan paparkan app ini)"
-                : "  ⚠ Bukan Play Store — pasang semula guna KingInstaller (installer = com.android.vending), "
-                + "atau aktifkan \"Unknown sources\" dalam tetapan developer Android Auto.")
-                + "\n" + gearhead);
+        StringBuilder sb = new StringBuilder("Sumber pemasangan (yang disemak Android Auto):\n");
+        boolean allStore = true;
+        String installer = null;
+        try {
+            PackageManager pm = getPackageManager();
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                InstallSourceInfo info = pm.getInstallSourceInfo(getPackageName());
+                installer = info.getInstallingPackageName();
+                allStore &= line(sb, "Installer", installer);
+                allStore &= line(sb, "Initiating", info.getInitiatingPackageName());
+                line(sb, "Originating", info.getOriginatingPackageName());
+                if (android.os.Build.VERSION.SDK_INT >= 33) {
+                    int src = info.getPackageSource();
+                    boolean store = src == PackageInstaller_PACKAGE_SOURCE_STORE;
+                    sb.append(store ? "✓ " : "• ").append("Package source: ").append(src)
+                            .append(store ? " (STORE)" : " (bukan STORE)").append('\n');
+                }
+                if (android.os.Build.VERSION.SDK_INT >= 34) {
+                    line(sb, "Update owner", info.getUpdateOwnerPackageName());
+                }
+            } else {
+                installer = installerOf(getPackageName());
+                allStore &= line(sb, "Installer", installer);
+            }
+        } catch (Exception e) {
+            sb.append("(tidak dapat dibaca: ").append(e).append(")\n");
+        }
+        boolean play = "com.android.vending".equals(installer);
+        sb.append(play
+                ? (allStore ? "✓ Android Auto sepatutnya memaparkan app ini."
+                : "✓ Installer = Play Store. Jika AA masih tidak papar, aktifkan \"Unknown sources\" dalam tetapan developer AA.")
+                : "⚠ Installer bukan Play Store — AA mungkin sembunyikan app ini. Tekan \"Pasang semula sebagai Play Store\" "
+                + "(guna Shizuku), atau KingInstaller, atau aktifkan \"Unknown sources\" dalam tetapan developer AA.");
+        sb.append('\n').append(isInstalled(GEARHEAD_PKG) ? "Android Auto dipasang." : "Android Auto tidak dijumpai.");
+        installerText.setText(sb.toString());
         installerText.setTextColor(play ? Ui.TEXT_DIM : Ui.WARN);
+    }
+
+    private static final int PackageInstaller_PACKAGE_SOURCE_STORE = 2;
+
+    /** @return true if the value is the Play Store */
+    private static boolean line(StringBuilder sb, String name, String value) {
+        boolean store = "com.android.vending".equals(value);
+        sb.append(store ? "✓ " : "• ").append(name).append(": ").append(value == null ? "(tiada)" : value).append('\n');
+        return store;
+    }
+
+    private void reinstallAsStore() {
+        ISplitService s = ShellBridge.get().service();
+        if (s == null) {
+            Toast.makeText(this, ShellBridge.describe(ShellBridge.get().state()), Toast.LENGTH_LONG).show();
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Pasang semula sebagai Play Store?")
+                .setMessage("SplitScreenX akan dipasang semula oleh Shizuku dengan installer com.android.vending "
+                        + "(sama seperti KingInstaller). Tetapan dikekalkan. App akan tertutup sendiri; buka semula selepas ~10 saat.")
+                .setPositiveButton("Teruskan", (d, w) -> {
+                    String apk = getApplicationInfo().sourceDir;
+                    L.i("Reinstall as store: " + apk);
+                    Toast.makeText(this, "Memasang semula…", Toast.LENGTH_LONG).show();
+                    ShellBridge.IO.execute(() -> {
+                        String r;
+                        try {
+                            r = s.reinstallAsStore(getPackageName(), apk);
+                        } catch (Exception e) {
+                            r = "Proses ditutup oleh pemasangan (biasanya bermaksud berjaya): " + e;
+                        }
+                        final String msg = r;
+                        L.i("Reinstall result: " + msg);
+                        main.post(() -> {
+                            if (isFinishing()) return;
+                            new AlertDialog.Builder(this).setTitle("Keputusan").setMessage(msg)
+                                    .setPositiveButton("OK", null).show();
+                            refreshInstaller();
+                        });
+                    });
+                })
+                .setNegativeButton("Batal", null)
+                .show();
     }
 
     // ------------------------------------------------------------------ apps
@@ -351,8 +443,8 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
                         + "  3. Kembali ke sini → \"Beri kebenaran\".\n"
                         + "  Nota: Shizuku perlu dimulakan semula selepas telefon reboot.\n\n"
                         + "B. Supaya Android Auto paparkan app ini\n"
-                        + "  • Pasang APK guna KingInstaller dengan installer \"com.android.vending\" "
-                        + "(Android Auto hanya tunjuk app dari Play Store), ATAU\n"
+                        + "  • Tekan \"Pasang semula sebagai Play Store\" di atas (guna Shizuku), ATAU\n"
+                        + "  • Pasang APK guna KingInstaller dengan installer \"com.android.vending\", ATAU\n"
                         + "  • Android Auto → ketik \"Version\" 10x → menu ⋮ Developer settings → "
                         + "aktifkan \"Unknown sources\".\n"
                         + "  • Kemudian Android Auto → Customize launcher → tandakan SplitScreenX.\n\n"
@@ -361,8 +453,9 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
                         + "  • Seret pembahagi tengah untuk ubah saiz (snap 1/3, 1/2, 2/3).\n"
                         + "  • Ketik pembahagi → menu: Back, Tukar app, Buka semula, Skrin penuh, Tukar kiri/kanan.\n"
                         + "  • Butang Back kereta dihantar ke panel yang terakhir disentuh.\n\n"
-                        + "Keselamatan: tonton video hanya ketika kereta berhenti. Pemandu bertanggungjawab "
-                        + "mematuhi undang-undang jalan raya."
+                        + "D. Jika panel hitam / app tak muncul\n"
+                        + "  • Menu → ⟲ Paksa mula. Android 10–12: biarkan telefon tidak berkunci.\n"
+                        + "  • Salin Log diagnostik + Log bridge dan hantar untuk analisis."
         );
         TextView t = Ui.text(this, guide, 14, Ui.TEXT);
         t.setLineSpacing(0, 1.15f);
@@ -402,19 +495,57 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
         c.addView(logText);
         LinearLayout row = buttonRow();
         row.addView(Ui.button(this, "Muat semula", v -> refreshLog()));
+        row.addView(Ui.button(this, "Log bridge", v -> showBridgeLog()));
+        row.addView(Ui.button(this, "Kosongkan", v -> {
+            L.clear();
+            logText.setText("(kosong)");
+        }));
         row.addView(Ui.button(this, "Salin", v -> {
             ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
             cm.setPrimaryClip(ClipData.newPlainText("SplitScreenX log", L.dump()));
             Toast.makeText(this, "Log disalin.", Toast.LENGTH_SHORT).show();
         }));
-        c.addView(row, topLp(8));
+        c.addView(wrapScroll(row), topLp(8));
         return c;
+    }
+
+    private void showBridgeLog() {
+        ISplitService s = ShellBridge.get().service();
+        if (s == null) {
+            Toast.makeText(this, ShellBridge.describe(ShellBridge.get().state()), Toast.LENGTH_LONG).show();
+            return;
+        }
+        ShellBridge.IO.execute(() -> {
+            String r;
+            try {
+                r = s.log();
+            } catch (Exception e) {
+                r = "Gagal: " + e;
+            }
+            final String text = r == null || r.isEmpty() ? "(kosong)" : r;
+            main.post(() -> {
+                if (isFinishing()) return;
+                TextView tv = Ui.text(this, text, 11, Ui.TEXT);
+                tv.setTypeface(Typeface.MONOSPACE);
+                tv.setTextIsSelectable(true);
+                int p = Ui.dp(this, 16);
+                tv.setPadding(p, p, p, p);
+                ScrollView sv = new ScrollView(this);
+                sv.addView(tv);
+                new AlertDialog.Builder(this).setTitle("Log bridge (Shizuku)").setView(sv)
+                        .setPositiveButton("Salin", (d, w) -> {
+                            ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                            cm.setPrimaryClip(ClipData.newPlainText("SplitScreenX bridge log", text));
+                        })
+                        .setNegativeButton("Tutup", null).show();
+            });
+        });
     }
 
     private void refreshLog() {
         String d = L.dump();
         String[] lines = d.split("\n");
-        int from = Math.max(0, lines.length - 40);
+        int from = Math.max(0, lines.length - 60);
         StringBuilder sb = new StringBuilder();
         for (int i = from; i < lines.length; i++) sb.append(lines[i]).append('\n');
         logText.setText(sb.length() == 0 ? "(kosong)" : sb.toString());

@@ -41,6 +41,7 @@ public class SplitLayout extends FrameLayout implements DividerView.Callback, Pa
     private final Button restoreButton;
     private final FrameLayout overlayLayer;
     private final int dividerWidth;
+    private final int gap;
 
     private boolean navLeft;
     private float navFraction;
@@ -56,6 +57,7 @@ public class SplitLayout extends FrameLayout implements DividerView.Callback, Pa
         navLeft = prefs.navOnLeft();
         navFraction = prefs.navFraction();
         dividerWidth = Ui.dp(context, 22);
+        gap = Ui.dp(context, 5);
         setBackgroundColor(Color.BLACK);
         setKeepScreenOn(true);
         setMotionEventSplittingEnabled(true);
@@ -141,6 +143,9 @@ public class SplitLayout extends FrameLayout implements DividerView.Callback, Pa
         int w = MeasureSpec.getSize(widthMeasureSpec);
         int h = MeasureSpec.getSize(heightMeasureSpec);
         setMeasuredDimension(w, h);
+        int fullW = w, fullH = h;
+        w = Math.max(0, w - 2 * gap);
+        h = Math.max(0, h - 2 * gap);
         int[] r = computeSplit(w);
         int leftW = r[0], dw = r[1], rightW = r[2];
         PaneView left = leftPane(), right = rightPane();
@@ -153,10 +158,10 @@ public class SplitLayout extends FrameLayout implements DividerView.Callback, Pa
             measureExact(left, leftW, h);
             measureExact(right, rightW, h);
         }
-        measureExact(divider, Math.max(1, dw), h);
+        measureExact(divider, Math.max(1, dw), fullH);
         restoreButton.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.AT_MOST),
                 MeasureSpec.makeMeasureSpec(Ui.dp(getContext(), 44), MeasureSpec.EXACTLY));
-        measureExact(overlayLayer, w, h);
+        measureExact(overlayLayer, fullW, fullH);
     }
 
     private static void measureExact(View v, int w, int h) {
@@ -174,37 +179,43 @@ public class SplitLayout extends FrameLayout implements DividerView.Callback, Pa
 
     @Override
     protected void onLayout(boolean changed, int l, int t, int r, int b) {
-        int w = r - l, h = b - t;
+        int fullW = r - l, fullH = b - t;
+        int g = gap;
+        int w = Math.max(0, fullW - 2 * g), h = Math.max(0, fullH - 2 * g);
         int[] s = computeSplit(w);
         int leftW = s[0], dw = s[1];
         PaneView left = leftPane(), right = rightPane();
         if (maximizedSlot >= 0) {
             PaneView max = maximizedSlot == Prefs.SLOT_NAV ? navPane : mediaPane;
             PaneView other = max == navPane ? mediaPane : navPane;
-            if (other == left) other.layout(0, 0, leftW, h);
-            else other.layout(leftW + dw, 0, w, h);
+            if (other == left) other.layout(g, g, g + leftW, g + h);
+            else other.layout(g + leftW + dw, g, g + w, g + h);
             // z-order is not changed here (bringToFront() would re-request layout); the other
             // pane is INVISIBLE, so it neither draws nor receives touches.
-            max.layout(0, 0, w, h);
+            max.layout(g, g, g + w, g + h);
             divider.layout(0, 0, 0, 0);
             int bw = restoreButton.getMeasuredWidth();
             int margin = Ui.dp(getContext(), 8);
-            restoreButton.layout((w - bw) / 2, margin, (w + bw) / 2, margin + restoreButton.getMeasuredHeight());
+            restoreButton.layout((fullW - bw) / 2, margin + g, (fullW + bw) / 2, margin + g + restoreButton.getMeasuredHeight());
         } else {
-            left.layout(0, 0, leftW, h);
-            divider.layout(leftW, 0, leftW + dw, h);
-            right.layout(leftW + dw, 0, w, h);
+            left.layout(g, g, g + leftW, g + h);
+            divider.layout(g + leftW, 0, g + leftW + dw, fullH);
+            right.layout(g + leftW + dw, g, g + w, g + h);
             restoreButton.layout(0, 0, 0, 0);
         }
-        overlayLayer.layout(0, 0, w, h);
+        overlayLayer.layout(0, 0, fullW, fullH);
     }
 
     private void applyLayoutState() {
         boolean max = maximizedSlot >= 0;
         divider.setVisibility(max ? GONE : VISIBLE);
         restoreButton.setVisibility(max ? VISIBLE : GONE);
-        navPane.setVisibility(!max || maximizedSlot == Prefs.SLOT_NAV ? VISIBLE : INVISIBLE);
-        mediaPane.setVisibility(!max || maximizedSlot == Prefs.SLOT_MEDIA ? VISIBLE : INVISIBLE);
+        boolean navShown = !max || maximizedSlot == Prefs.SLOT_NAV;
+        boolean mediaShown = !max || maximizedSlot == Prefs.SLOT_MEDIA;
+        navPane.setVisibility(navShown ? VISIBLE : INVISIBLE);
+        mediaPane.setVisibility(mediaShown ? VISIBLE : INVISIBLE);
+        navPane.setHidden(!navShown);
+        mediaPane.setHidden(!mediaShown);
         requestLayout();
     }
 
@@ -235,9 +246,9 @@ public class SplitLayout extends FrameLayout implements DividerView.Callback, Pa
 
     @Override
     public void onDividerDrag(float x) {
-        int usable = getWidth() - dividerWidth;
+        int usable = getWidth() - 2 * gap - dividerWidth;
         if (usable <= 0) return;
-        float leftFrac = (x - dividerWidth / 2f) / usable;
+        float leftFrac = (x - gap - dividerWidth / 2f) / usable;
         for (float s : SNAPS) if (Math.abs(leftFrac - s) < SNAP_DIST) leftFrac = s;
         float nav = navLeft ? leftFrac : 1f - leftFrac;
         navFraction = Prefs.clamp(nav);
@@ -355,7 +366,7 @@ public class SplitLayout extends FrameLayout implements DividerView.Callback, Pa
         box.addView(scrollRow(layoutRow), rowLp(c));
 
         TextView hint = Ui.text(c, "Seret pembahagi untuk ubah saiz • Ketik pembahagi untuk menu ini • "
-                + "Butang Back kereta → panel terakhir disentuh. Tonton video hanya ketika berhenti.", 12, Ui.TEXT_DIM);
+                + "Butang Back kereta → panel terakhir disentuh.", 12, Ui.TEXT_DIM);
         box.addView(hint, rowLp(c));
 
         ScrollView sv = new ScrollView(c);

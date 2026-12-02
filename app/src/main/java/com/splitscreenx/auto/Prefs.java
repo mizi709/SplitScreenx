@@ -100,6 +100,15 @@ public final class Prefs {
         sp.edit().putBoolean("close_on_exit", v).apply();
     }
 
+    /** One-time acknowledgement that the user takes responsibility for use in the vehicle. */
+    public boolean disclaimerAccepted() {
+        return sp.getBoolean("disclaimer_v1", false);
+    }
+
+    public void setDisclaimerAccepted() {
+        sp.edit().putBoolean("disclaimer_v1", true).apply();
+    }
+
     public static float clamp(float f) {
         if (Float.isNaN(f)) return DEFAULT_NAV_FRACTION;
         return Math.max(MIN_FRACTION, Math.min(MAX_FRACTION, f));

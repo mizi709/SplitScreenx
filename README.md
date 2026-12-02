@@ -113,7 +113,26 @@ Secara lokal (Android SDK + JDK 17):
 * `aauto.aar` (SDK Android Auto tidak rasmi) **tidak disimpan dalam repo**. Ia dimuat turun semasa build dari projek Fermata (commit dipin) dan disahkan dengan SHA-256 (`app/aauto.gradle`).
 * **Kunci tandatangan:** `app/sideload.jks` ialah kunci awam "sideload" supaya kemas kini boleh dipasang di atas versi lama. Untuk kunci peribadi, tetapkan repo secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`, atau sediakan `keystore.properties` secara lokal.
 
-## 7. Had yang diketahui (jujur)
+## 7. Audit v1.1.0: isu yang ditemui & dibetulkan
+
+| # | Kategori | Isu dalam v1.0.0 | Kesan | Pembetulan v1.1.0 |
+|---|---|---|---|---|
+| 1 | Gagal buka | `AUTO_FORCE` force-stop app jika tidak muncul dalam 2.5 s, termasuk ketika app cuma *lambat cold-start* | YouTube/Maps "restart sendiri" atau gagal dibuka pada telefon perlahan | Tunggu sehingga 7 s. Force-stop **hanya** jika task app sebenarnya berada di paparan lain |
+| 2 | Gagal buka / hang | Satu thread binder dikongsi kedua-dua panel | Panel kedua tersekat ("Membuka…") selagi panel pertama sedang dilancar | Executor berasingan untuk setiap panel |
+| 3 | Gagal buka | Tukar app ketika app lain masih dibuka → permintaan diabaikan senyap | App lama kekal, pilihan pengguna hilang | Permintaan disimpan dan dilancar selepas launch semasa selesai |
+| 4 | Glitch (Android 10–12) | Paparan `PUBLIC` tanpa `ALWAYS_UNLOCKED` | SystemUI paparkan jam keyguard di atas panel bila telefon terkunci | API < 33: paparan *private* + cubaan `CAN_SHOW_WITH_INSECURE_KEYGUARD` |
+| 5 | Jank / beku | Panel tersembunyi (skrin penuh) masih menerima bingkai | Buffer tidak dipulangkan, boleh sekat producer virtual display | Surface dicabut semasa panel tersembunyi, dipasang semula bila dipaparkan |
+| 6 | Tersangkut | Bind Shizuku tidak menjawab (selepas Shizuku restart) | Status "Menyambung…" selama-lamanya | Watchdog 12 s, kemudian unbind/rebind automatik |
+| 7 | Crash | Exception dalam UI kita semasa lifecycle CarActivity | AA tutup projection ("app telah berhenti") | Semua panggilan lifecycle dilindungi. Jika init gagal, ralat dipaparkan di skrin kereta |
+| 8 | Diagnosis | Log hanya dalam memori | Crash dalam kereta tidak dapat dianalisis | Log berterusan dalam fail + pengendali crash + log bridge (proses Shizuku) |
+| 9 | Hidden API | Bergantung pada app_process tanpa penguatkuasaan | ROM tertentu (ketat) boleh menyekat reflection | `HiddenApiBypass` dalam proses bridge |
+| 10 | Disembunyi oleh AA | AA menyemak *install source* (rujukan CarView memalsukan installer, initiating, installing, packageSource=STORE, updateOwner) | App tidak muncul di launcher AA | Diagnostik semua medan + butang **"Pasang semula sebagai Play Store"** melalui Shizuku (`pm install -i com.android.vending`, package source STORE jika disokong) |
+| 11 | Sentuhan | Sampel `MOVE` sejarah dibuang | Pan peta / tatal kurang licin | Sampel sejarah dihantar (`addBatch`) |
+| 12 | Thread-safety | Inisialisasi reflection input tidak disegerakkan | Race jarang pada binder thread | `synchronized` |
+
+`--update-ownership` sengaja **tidak** digunakan. Pilihan itu menjadikan "Play Store" pemilik kemas kini, dan sideload seterusnya boleh disekat.
+
+## 8. Had yang diketahui (jujur)
 
 | Isu | Sebab | Mitigasi |
 |---|---|---|
@@ -121,11 +140,12 @@ Secara lokal (Android SDK + JDK 17):
 | App yang sudah terbuka di telefon tidak berpindah | Launch mode `singleTask` / vendor ROM | Tetapan "Pindahkan app…" + "Paksa mula semula", atau Menu → ⟲ Paksa mula |
 | Panel hitam bila telefon terkunci (Android 10–12) | Flag `ALWAYS_UNLOCKED`/`OWN_DISPLAY_GROUP` hanya ada pada API 31/33+ | Biarkan telefon tidak berkunci, atau guna Android 13+ |
 | Shizuku hilang selepas reboot | Reka bentuk Shizuku (mod adb) | Mulakan semula Shizuku |
-| AA versi baharu menyekat app projection pihak ketiga | Polisi Google | Pastikan installer = Play Store (KingInstaller) |
+| AA versi baharu menyekat app projection pihak ketiga | Polisi Google. Rujukan CarView juga memaksa *allow-check* dalaman gearhead melalui LSPosed, sesuatu yang tidak boleh dibuat tanpa root | "Pasang semula sebagai Play Store", atau aktifkan **Unknown sources** dalam tetapan developer AA |
 | Multi-touch / pinch | Bergantung pada skrin kereta (kebanyakannya single-touch) | Guna butang zoom dalam app peta |
 
-## 8. Keselamatan & undang-undang
+## 9. Penafian
 
-* **Tonton video hanya ketika kenderaan berhenti.** Pemandu bertanggungjawab mematuhi undang-undang jalan raya tempatan.
+* SplitScreenX **tidak mengenakan sebarang had kelajuan atau sekatan pemanduan** pada kandungan panel. Paparan video bertujuan untuk penumpang.
+* Pengguna/pemandu menanggung sepenuhnya risiko dan tanggungjawab penggunaan semasa kenderaan bergerak, termasuk pematuhan undang-undang jalan raya. Penafian ini dipaparkan sekali sahaja semasa app pertama kali dibuka.
 * App ini memintas sekatan Android Auto untuk kegunaan peribadi. Ia bukan produk Google dan tiada kaitan dengan Google.
 * `aauto-sdk` ialah SDK Google tidak rasmi (asalnya diedarkan oleh projek komuniti, kemudian ditarik balik atas permintaan Google). Ia tidak diedarkan semula dalam repo ini.

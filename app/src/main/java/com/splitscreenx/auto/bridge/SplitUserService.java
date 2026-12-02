@@ -17,36 +17,38 @@ import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.Surface;
 
+import org.lsposed.hiddenapibypass.HiddenApiBypass;
+
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
 /**
  * Runs inside a process started by Shizuku with the shell uid (adb / wireless debugging mode)
- * or root. This is the replacement for the LSPosed/system_server bridge used by AACast and the
- * root shell used by CarView:
+ * or root. Replacement for the LSPosed/system_server bridge of AACast and the root shell of CarView:
  *
  * <ul>
  *   <li>creates <b>trusted</b> virtual displays (TRUSTED | OWN_DISPLAY_GROUP | ALWAYS_UNLOCKED |
- *       OWN_FOCUS) that render into the app's TextureView surface — the shell uid holds
+ *       OWN_FOCUS) rendering into the app's TextureView surface — the shell uid holds
  *       ADD_TRUSTED_DISPLAY / ADD_ALWAYS_UNLOCKED_DISPLAY, so no system_server hook is needed;</li>
  *   <li>launches / moves app tasks onto those displays;</li>
  *   <li>injects real MotionEvents (full gestures, multi-touch) with INJECT_EVENTS;</li>
  *   <li>keeps the display group awake while the phone screen is off.</li>
  * </ul>
- *
- * Hidden APIs are reached by reflection; processes started via app_process are not subject to
- * the hidden-API enforcement that normal app processes get.
  */
 public class SplitUserService extends ISplitService.Stub {
 
@@ -56,6 +58,7 @@ public class SplitUserService extends ISplitService.Stub {
     private static final int VD_PUBLIC = 1;
     private static final int VD_PRESENTATION = 1 << 1;
     private static final int VD_OWN_CONTENT_ONLY = 1 << 3;
+    private static final int VD_CAN_SHOW_WITH_INSECURE_KEYGUARD = 1 << 5;
     private static final int VD_SUPPORTS_TOUCH = 1 << 6;
     private static final int VD_DESTROY_CONTENT_ON_REMOVAL = 1 << 8;
     private static final int VD_TRUSTED = 1 << 10;
@@ -63,9 +66,14 @@ public class SplitUserService extends ISplitService.Stub {
     private static final int VD_ALWAYS_UNLOCKED = 1 << 12;
     private static final int VD_TOUCH_FEEDBACK_DISABLED = 1 << 13;
     private static final int VD_OWN_FOCUS = 1 << 14;
+    private static final int VD_INDEPENDENT = VD_OWN_DISPLAY_GROUP | VD_ALWAYS_UNLOCKED
+            | VD_TOUCH_FEEDBACK_DISABLED | VD_OWN_FOCUS;
 
-    private static final Pattern COMPONENT = Pattern.compile(
-            "[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)*/[A-Za-z0-9_.$]+");
+    private static final Pattern COMPONENT = Pattern.compile("[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)*/[A-Za-z0-9_.$]+");
+    private static final Pattern PACKAGE = Pattern.compile("[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+");
+
+    private static final ArrayDeque<String> LOG = new ArrayDeque<>();
+    private static final SimpleDateFormat TIME = new SimpleDateFormat("HH:mm:ss", Locale.US);
 
     private static final class Entry {
         final VirtualDisplay vd;
@@ -83,7 +91,7 @@ public class SplitUserService extends ISplitService.Stub {
     private final Map<Integer, Entry> displays = new HashMap<>();
     private Thread keepAwake;
 
-    // reflection caches
+    // reflection caches (guarded by "this")
     private Object inputManager;
     private Method injectInputEvent;
     private Method setDisplayId;
@@ -95,12 +103,29 @@ public class SplitUserService extends ISplitService.Stub {
     /** Shizuku API 13+ passes a package Context (created with createPackageContextAsUser). */
     public SplitUserService(Context context) {
         baseContext = context;
-        Log.i(TAG, "started uid=" + Process.myUid() + " sdk=" + Build.VERSION.SDK_INT + " ctx=" + (context != null));
+        // app_process normally runs without hidden-API enforcement; this is insurance for ROMs
+        // that enforce it anyway.
+        try {
+            if (Build.VERSION.SDK_INT >= 28) HiddenApiBypass.addHiddenApiExemptions("");
+        } catch (Throwable t) {
+            log("W", "HiddenApiBypass: " + t);
+        }
+        log("I", "started uid=" + Process.myUid() + " sdk=" + Build.VERSION.SDK_INT + " ctx=" + (context != null)
+                + " " + Build.MANUFACTURER + " " + Build.MODEL);
+    }
+
+    private static void log(String level, String msg) {
+        if ("W".equals(level)) Log.w(TAG, msg);
+        else Log.i(TAG, msg);
+        synchronized (LOG) {
+            if (LOG.size() >= 150) LOG.removeFirst();
+            LOG.addLast(TIME.format(new Date()) + " " + level + " " + msg);
+        }
     }
 
     @Override
     protected void onDestroyRequested() {
-        Log.i(TAG, "destroy requested");
+        log("I", "destroy requested");
         releaseAll();
         System.exit(0);
     }
@@ -112,11 +137,45 @@ public class SplitUserService extends ISplitService.Stub {
 
     @Override
     public String info() {
-        return "uid=" + Process.myUid() + " pid=" + Process.myPid() + " sdk=" + Build.VERSION.SDK_INT
-                + " displays=" + displayIds();
+        return "uid=" + Process.myUid() + " sdk=" + Build.VERSION.SDK_INT + " displays=" + displayIds();
+    }
+
+    @Override
+    public String log() {
+        StringBuilder sb = new StringBuilder();
+        synchronized (LOG) {
+            for (String s : LOG) sb.append(s).append('\n');
+        }
+        return sb.toString();
     }
 
     // ---------------------------------------------------------------- displays
+
+    private static int[] flagAttempts(int options) {
+        int base = VD_OWN_CONTENT_ONLY | VD_SUPPORTS_TOUCH;
+        if ((options & DISPLAY_OPT_DESTROY_ON_RELEASE) != 0) base |= VD_DESTROY_CONTENT_ON_REMOVAL;
+        // Before Android 13 there is no ALWAYS_UNLOCKED: a PUBLIC display would get SystemUI's
+        // keyguard presentation (big clock) over the pane whenever the phone locks. Keep it private.
+        int pub = Build.VERSION.SDK_INT >= 33 ? VD_PUBLIC : 0;
+        int full = base | pub | VD_TRUSTED;
+        if (Build.VERSION.SDK_INT >= 31) full |= VD_OWN_DISPLAY_GROUP;
+        if (Build.VERSION.SDK_INT >= 33) full |= VD_ALWAYS_UNLOCKED | VD_TOUCH_FEEDBACK_DISABLED;
+        if (Build.VERSION.SDK_INT >= 34) full |= VD_OWN_FOCUS;
+        List<Integer> a = new ArrayList<>();
+        if (Build.VERSION.SDK_INT < 33) a.add(full | VD_CAN_SHOW_WITH_INSECURE_KEYGUARD);
+        a.add(full);
+        a.add(full & ~VD_OWN_FOCUS);
+        a.add(full & ~VD_INDEPENDENT);
+        a.add(base | VD_PUBLIC | VD_TRUSTED);
+        a.add(base | VD_PUBLIC);
+        a.add(base);
+        a.add(VD_PRESENTATION | VD_OWN_CONTENT_ONLY);
+        List<Integer> out = new ArrayList<>();
+        for (int f : a) if (!out.contains(f)) out.add(f);
+        int[] r = new int[out.size()];
+        for (int i = 0; i < r.length; i++) r[i] = out.get(i);
+        return r;
+    }
 
     @Override
     public String createDisplay(String name, Surface surface, int width, int height, int dpi, int options,
@@ -124,34 +183,23 @@ public class SplitUserService extends ISplitService.Stub {
         if (width < 1 || height < 1 || dpi < 1) return "ERR:invalid size " + width + "x" + height + "@" + dpi;
         String safeName = name == null ? "SplitScreenX" : name;
 
-        int base = VD_PUBLIC | VD_OWN_CONTENT_ONLY | VD_SUPPORTS_TOUCH;
-        if ((options & DISPLAY_OPT_DESTROY_ON_RELEASE) != 0) base |= VD_DESTROY_CONTENT_ON_REMOVAL;
-        int full = base | VD_TRUSTED;
-        if (Build.VERSION.SDK_INT >= 31) full |= VD_OWN_DISPLAY_GROUP;
-        if (Build.VERSION.SDK_INT >= 33) full |= VD_ALWAYS_UNLOCKED | VD_TOUCH_FEEDBACK_DISABLED;
-        int withFocus = Build.VERSION.SDK_INT >= 34 ? full | VD_OWN_FOCUS : full;
-
-        int[] attempts = distinct(withFocus, full, base | VD_TRUSTED, base,
-                VD_PRESENTATION | VD_OWN_CONTENT_ONLY);
-
         Throwable last = null;
         VirtualDisplay vd = null;
         int usedFlags = 0;
-        for (int flags : attempts) {
+        outer:
+        for (int flags : flagAttempts(options)) {
             for (String pkg : callerPackages()) {
                 try {
                     vd = displayManager(pkg).createVirtualDisplay(safeName, width, height, dpi, surface, flags);
                     if (vd != null) {
                         usedFlags = flags;
-                        break;
+                        break outer;
                     }
                 } catch (Throwable t) {
                     last = unwrap(t);
-                    Log.w(TAG, "createVirtualDisplay flags=0x" + Integer.toHexString(flags) + " pkg=" + pkg
-                            + " failed: " + last);
+                    log("W", "createVirtualDisplay flags=0x" + Integer.toHexString(flags) + " pkg=" + pkg + ": " + last);
                 }
             }
-            if (vd != null) break;
         }
         if (vd == null) return "ERR:" + (last != null ? last.toString() : "createVirtualDisplay returned null");
 
@@ -159,7 +207,7 @@ public class SplitUserService extends ISplitService.Stub {
         IBinder.DeathRecipient dr = null;
         if (clientToken != null) {
             dr = () -> {
-                Log.i(TAG, "client died, releasing display " + id);
+                log("I", "client died, releasing display " + id);
                 releaseDisplay(id);
             };
             try {
@@ -174,7 +222,7 @@ public class SplitUserService extends ISplitService.Stub {
         }
         if ((options & DISPLAY_OPT_IME_LOCAL) != 0 && (usedFlags & VD_TRUSTED) != 0) setImeLocal(id);
         startKeepAwake();
-        Log.i(TAG, "display " + id + " " + width + "x" + height + "@" + dpi + " flags=0x" + Integer.toHexString(usedFlags));
+        log("I", "display " + id + " " + width + "x" + height + "@" + dpi + " flags=0x" + Integer.toHexString(usedFlags));
         return "OK:" + id + ":" + usedFlags;
     }
 
@@ -185,7 +233,7 @@ public class SplitUserService extends ISplitService.Stub {
         try {
             e.vd.resize(width, height, dpi);
         } catch (Throwable t) {
-            Log.w(TAG, "resize " + displayId + " failed", t);
+            log("W", "resize " + displayId + ": " + t);
         }
     }
 
@@ -196,7 +244,7 @@ public class SplitUserService extends ISplitService.Stub {
         try {
             e.vd.setSurface(surface);
         } catch (Throwable t) {
-            Log.w(TAG, "setSurface " + displayId + " failed", t);
+            log("W", "setSurface " + displayId + ": " + t);
         }
     }
 
@@ -216,9 +264,9 @@ public class SplitUserService extends ISplitService.Stub {
         try {
             e.vd.release();
         } catch (Throwable t) {
-            Log.w(TAG, "release " + displayId + " failed", t);
+            log("W", "release " + displayId + ": " + t);
         }
-        Log.i(TAG, "released display " + displayId);
+        log("I", "released display " + displayId);
     }
 
     private void releaseAll() {
@@ -268,7 +316,7 @@ public class SplitUserService extends ISplitService.Stub {
                 wm.getClass().getMethod("setShouldShowIme", int.class, boolean.class).invoke(wm, displayId, true);
             }
         } catch (Throwable t) {
-            Log.w(TAG, "IME policy not applied: " + unwrap(t));
+            log("W", "IME policy not applied: " + unwrap(t));
         }
     }
 
@@ -289,7 +337,7 @@ public class SplitUserService extends ISplitService.Stub {
                     else if (ua == null && p.length == 3 && p[0] == long.class) ua = m;
                 }
             } catch (Throwable t) {
-                Log.w(TAG, "keep-awake unavailable: " + unwrap(t));
+                log("W", "keep-awake unavailable: " + unwrap(t));
             }
             boolean warned = false;
             while (true) {
@@ -301,7 +349,7 @@ public class SplitUserService extends ISplitService.Stub {
                             if (ua.getParameterTypes().length == 4) ua.invoke(pm, id, now, 0, 0);
                             else ua.invoke(pm, now, 0, 0);
                         } catch (Throwable t) {
-                            if (!warned) Log.w(TAG, "userActivity failed: " + unwrap(t));
+                            if (!warned) log("W", "userActivity failed: " + unwrap(t));
                             warned = true;
                         }
                     }
@@ -323,39 +371,47 @@ public class SplitUserService extends ISplitService.Stub {
         if (cn == null) return "ERR:invalid component";
         String pkg = cn.getPackageName();
         String user = String.valueOf(Math.max(0, userId));
+        boolean move = (options & LAUNCH_OPT_MOVE_EXISTING) != 0;
+        boolean force = (options & LAUNCH_OPT_FORCE_STOP) != 0;
+        boolean autoForce = (options & LAUNCH_OPT_AUTO_FORCE) != 0 && !force;
 
-        if ((options & LAUNCH_OPT_FORCE_STOP) != 0) {
+        if (force) {
             exec("/system/bin/am", "force-stop", "--user", user, pkg);
-        } else if ((options & LAUNCH_OPT_MOVE_EXISTING) != 0) {
-            if (moveExistingTask(pkg, displayId) && waitForTop(displayId, pkg, 1500)) {
-                return "OK:moved";
-            }
+        } else if (move && moveExistingTask(pkg, displayId) && waitForTop(displayId, pkg, 2500)) {
+            return "OK:moved";
         }
 
         String out = amStart(displayId, component, user);
-        if (out.contains("Error") || out.contains("Exception")) return "ERR:" + out.trim();
-        if (waitForTop(displayId, pkg, 2500)) return "OK:started";
+        log("I", "am start " + component + " -> " + out.trim().replace('\n', ' '));
+        if (out.startsWith("Error") || out.contains("Error:") || out.contains("Exception")) {
+            return "ERR:" + out.trim();
+        }
+        // Cold starts of heavy apps (YouTube, Maps) can take several seconds on slow phones.
+        if (waitForTop(displayId, pkg, 7000)) return "OK:started";
 
-        // The app may have an existing task elsewhere that was "brought to the front" instead.
-        if ((options & LAUNCH_OPT_MOVE_EXISTING) != 0 && moveExistingTask(pkg, displayId)
-                && waitForTop(displayId, pkg, 1500)) {
+        // Not on our display. Only treat it as "stuck elsewhere" if a task of the app really
+        // lives on another display — a merely slow start must never be force-stopped.
+        boolean elsewhere = taskElsewhere(pkg, displayId) >= 0 || out.contains("brought to the front");
+        if (elsewhere && move && moveExistingTask(pkg, displayId) && waitForTop(displayId, pkg, 2500)) {
             return "OK:moved";
         }
-        if ((options & (LAUNCH_OPT_AUTO_FORCE | LAUNCH_OPT_FORCE_STOP)) == LAUNCH_OPT_AUTO_FORCE) {
+        if (elsewhere && autoForce) {
+            log("I", pkg + " stuck on another display, force restarting");
             exec("/system/bin/am", "force-stop", "--user", user, pkg);
-            out = amStart(displayId, component, user);
-            if (waitForTop(displayId, pkg, 3000)) return "OK:restarted";
+            amStart(displayId, component, user);
+            if (waitForTop(displayId, pkg, 9000)) return "OK:restarted";
         }
         String top = topPackage(displayId);
         if ("?".equals(top)) return "OK:unverified";
-        return "WARN:" + pkg + " did not appear on the display (" + out.trim() + ")";
+        if (!top.isEmpty()) return "OK:started:" + top; // e.g. a trampoline / login activity of another package
+        if (taskElsewhere(pkg, displayId) >= 0) return "WARN:" + pkg + " terbuka di skrin telefon, bukan di panel";
+        return "WARN:" + pkg + " lambat dibuka / tidak muncul";
     }
 
     private String amStart(int displayId, String component, String user) {
         List<String> cmd = new ArrayList<>(Arrays.asList("/system/bin/am", "start", "--user", user,
-                "--display", String.valueOf(displayId)));
-        cmd.addAll(Arrays.asList("--windowingMode", "1"));
-        cmd.addAll(Arrays.asList("-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER",
+                "--display", String.valueOf(displayId), "--windowingMode", "1",
+                "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER",
                 "-f", "0x10200000", "-n", component));
         return exec(cmd.toArray(new String[0]));
     }
@@ -379,8 +435,7 @@ public class SplitUserService extends ISplitService.Stub {
                 if (intField(info, "displayId", -1) != displayId) continue;
                 ComponentName top = (ComponentName) field(info, "topActivity");
                 if (top == null) continue;
-                boolean visible = boolField(info, "visible", true);
-                if (visible) return top.getPackageName();
+                if (boolField(info, "visible", true)) return top.getPackageName();
                 if (best.isEmpty()) best = top.getPackageName();
             }
             return best;
@@ -389,31 +444,41 @@ public class SplitUserService extends ISplitService.Stub {
         }
     }
 
-    private boolean moveExistingTask(String pkg, int targetDisplay) {
+    /** @return root task id of {@code pkg} on a display that is neither ours nor another managed one, or -1. */
+    private int taskElsewhere(String pkg, int targetDisplay) {
         try {
             List<Integer> managed = displayIds();
             for (Object info : rootTasks()) {
                 int d = intField(info, "displayId", -1);
-                if (d == targetDisplay || (d != 0 && managed.contains(d))) continue;
+                if (d == targetDisplay || managed.contains(d)) continue;
                 if (!taskBelongsTo(info, pkg)) continue;
                 int id = intField(info, "taskId", -1);
                 if (id < 0) id = intField(info, "stackId", -1);
-                if (id < 0) continue;
-                Object atm = atm();
-                Method m;
-                try {
-                    m = atm.getClass().getMethod("moveRootTaskToDisplay", int.class, int.class);
-                } catch (NoSuchMethodException e) {
-                    m = atm.getClass().getMethod("moveStackToDisplay", int.class, int.class);
-                }
-                m.invoke(atm, id, targetDisplay);
-                Log.i(TAG, "moved task " + id + " (" + pkg + ") from display " + d + " to " + targetDisplay);
-                return true;
+                if (id >= 0) return id;
             }
-        } catch (Throwable t) {
-            Log.w(TAG, "moveExistingTask failed: " + unwrap(t));
+        } catch (Throwable ignored) {
         }
-        return false;
+        return -1;
+    }
+
+    private boolean moveExistingTask(String pkg, int targetDisplay) {
+        int id = taskElsewhere(pkg, targetDisplay);
+        if (id < 0) return false;
+        try {
+            Object atm = atm();
+            Method m;
+            try {
+                m = atm.getClass().getMethod("moveRootTaskToDisplay", int.class, int.class);
+            } catch (NoSuchMethodException e) {
+                m = atm.getClass().getMethod("moveStackToDisplay", int.class, int.class);
+            }
+            m.invoke(atm, id, targetDisplay);
+            log("I", "moved task " + id + " (" + pkg + ") to display " + targetDisplay);
+            return true;
+        } catch (Throwable t) {
+            log("W", "moveExistingTask " + pkg + ": " + unwrap(t));
+            return false;
+        }
     }
 
     private static boolean taskBelongsTo(Object info, String pkg) {
@@ -448,6 +513,47 @@ public class SplitUserService extends ISplitService.Stub {
         return r instanceof List ? (List<?>) r : new ArrayList<>();
     }
 
+    // ---------------------------------------------------------------- self re-install
+
+    @Override
+    public String reinstallAsStore(String packageName, String apkPath) {
+        if (packageName == null || !PACKAGE.matcher(packageName).matches()) return "ERR:invalid package";
+        if (apkPath == null || !apkPath.startsWith("/data/app/") || !apkPath.endsWith(".apk") || apkPath.contains("..")) {
+            return "ERR:invalid apk path";
+        }
+        String where = exec("/system/bin/pm", "path", packageName);
+        if (!where.contains(apkPath)) return "ERR:apk does not belong to " + packageName;
+
+        String tmp = "/data/local/tmp/splitx-reinstall.apk";
+        String cp = exec("/system/bin/cp", apkPath, tmp);
+        String src = cp.trim().isEmpty() ? tmp : apkPath;
+        String[][] variants = {
+                {"--install-reason", "0", "--package-source", "2"},
+                {"--install-reason", "0", "--pkg-source", "2"},
+                {"--install-reason", "0"},
+                {},
+        };
+        String out = "";
+        try {
+            for (String[] extra : variants) {
+                List<String> cmd = new ArrayList<>(Arrays.asList("/system/bin/pm", "install", "-r", "-i", "com.android.vending"));
+                cmd.addAll(Arrays.asList(extra));
+                cmd.add(src);
+                out = exec(cmd.toArray(new String[0])).trim();
+                log("I", "pm install " + Arrays.toString(extra) + " -> " + out.replace('\n', ' '));
+                if (out.contains("Success")) return "OK:" + String.join(" ", extra);
+                String low = out.toLowerCase(Locale.ROOT);
+                if (!(low.contains("unknown option") || low.contains("unknown argument") || low.contains("illegal")
+                        || low.contains("invalid"))) {
+                    break;
+                }
+            }
+        } finally {
+            if (src.equals(tmp)) exec("/system/bin/rm", "-f", tmp);
+        }
+        return "ERR:" + out;
+    }
+
     // ---------------------------------------------------------------- input
 
     @Override
@@ -457,7 +563,7 @@ public class SplitUserService extends ISplitService.Stub {
             if (event.getSource() == InputDevice.SOURCE_UNKNOWN) event.setSource(InputDevice.SOURCE_TOUCHSCREEN);
             inject(event, displayId);
         } catch (Throwable t) {
-            Log.w(TAG, "injectMotion failed: " + unwrap(t));
+            log("W", "injectMotion: " + unwrap(t));
         } finally {
             event.recycle();
         }
@@ -474,11 +580,11 @@ public class SplitUserService extends ISplitService.Stub {
                 inject(ev, displayId);
             }
         } catch (Throwable t) {
-            Log.w(TAG, "injectKey failed: " + unwrap(t));
+            log("W", "injectKey: " + unwrap(t));
         }
     }
 
-    private void inject(InputEvent event, int displayId) throws Exception {
+    private synchronized void inject(InputEvent event, int displayId) throws Exception {
         if (injectInputEvent == null) {
             Class<?> cls;
             try {
@@ -486,9 +592,10 @@ public class SplitUserService extends ISplitService.Stub {
             } catch (ClassNotFoundException e) {
                 cls = Class.forName("android.hardware.input.InputManager");
             }
-            inputManager = cls.getDeclaredMethod("getInstance").invoke(null);
-            injectInputEvent = inputManager.getClass().getMethod("injectInputEvent", InputEvent.class, int.class);
+            Object im = cls.getDeclaredMethod("getInstance").invoke(null);
             setDisplayId = InputEvent.class.getMethod("setDisplayId", int.class);
+            inputManager = im;
+            injectInputEvent = im.getClass().getMethod("injectInputEvent", InputEvent.class, int.class);
         }
         setDisplayId.invoke(event, displayId);
         // InputManager.INJECT_INPUT_EVENT_MODE_ASYNC = 0
@@ -513,9 +620,9 @@ public class SplitUserService extends ISplitService.Stub {
                 }
             });
             reader.start();
-            if (!p.waitFor(10, TimeUnit.SECONDS)) {
+            if (!p.waitFor(60, TimeUnit.SECONDS)) {
                 p.destroyForcibly();
-                return "Error: timeout running " + cmd[1];
+                return "Error: timeout running " + cmd[0] + " " + (cmd.length > 1 ? cmd[1] : "");
             }
             reader.join(1000);
             synchronized (sb) {
@@ -524,14 +631,6 @@ public class SplitUserService extends ISplitService.Stub {
         } catch (Throwable t) {
             return "Error: " + t;
         }
-    }
-
-    private static int[] distinct(int... values) {
-        List<Integer> out = new ArrayList<>();
-        for (int v : values) if (!out.contains(v)) out.add(v);
-        int[] r = new int[out.size()];
-        for (int i = 0; i < r.length; i++) r[i] = out.get(i);
-        return r;
     }
 
     private static Object field(Object o, String name) throws IllegalAccessException {
@@ -565,13 +664,7 @@ public class SplitUserService extends ISplitService.Stub {
     }
 
     private static Throwable unwrap(Throwable t) {
-        while ((t instanceof java.lang.reflect.InvocationTargetException || t instanceof RuntimeException)
-                && t.getCause() != null && t.getCause() != t) {
-            if (!(t instanceof java.lang.reflect.InvocationTargetException)
-                    && !(t.getCause() instanceof java.lang.reflect.InvocationTargetException)
-                    && !(t.getCause() instanceof SecurityException)) break;
-            t = t.getCause();
-        }
+        while (t instanceof java.lang.reflect.InvocationTargetException && t.getCause() != null) t = t.getCause();
         return t;
     }
 }

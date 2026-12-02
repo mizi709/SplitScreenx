@@ -18,7 +18,7 @@ import android.view.Surface;
 public interface ISplitService extends IInterface {
 
     String DESCRIPTOR = "com.splitscreenx.auto.bridge.ISplitService";
-    int PROTOCOL_VERSION = 1;
+    int PROTOCOL_VERSION = 2;
 
     /** Shizuku sends this code when the user service must exit. */
     int TX_DESTROY = 16777115;
@@ -33,6 +33,8 @@ public interface ISplitService extends IInterface {
     int TX_TOP_PACKAGE = IBinder.FIRST_CALL_TRANSACTION + 7;
     int TX_INJECT_MOTION = IBinder.FIRST_CALL_TRANSACTION + 8; // oneway
     int TX_INJECT_KEY = IBinder.FIRST_CALL_TRANSACTION + 9;    // oneway
+    int TX_LOG = IBinder.FIRST_CALL_TRANSACTION + 10;
+    int TX_REINSTALL_AS_STORE = IBinder.FIRST_CALL_TRANSACTION + 11;
 
     // createDisplay options
     int DISPLAY_OPT_IME_LOCAL = 1;          // show the soft keyboard on the virtual display
@@ -65,6 +67,16 @@ public interface ISplitService extends IInterface {
     void injectMotion(int displayId, MotionEvent event) throws RemoteException;
 
     void injectKey(int displayId, int keyCode) throws RemoteException;
+
+    /** Recent log lines of the bridge process. */
+    String log() throws RemoteException;
+
+    /**
+     * Re-installs this app's own APK with installer = com.android.vending (and package source =
+     * store where supported), so Android Auto lists it like a Play Store app. Same effect as
+     * KingInstaller. The calling app process is killed by the package manager afterwards.
+     */
+    String reinstallAsStore(String packageName, String apkPath) throws RemoteException;
 
     abstract class Stub extends Binder implements ISplitService {
 
@@ -180,6 +192,22 @@ public interface ISplitService extends IInterface {
                     data.enforceInterface(DESCRIPTOR);
                     int id = data.readInt();
                     injectKey(id, data.readInt());
+                    return true;
+                }
+                case TX_LOG: {
+                    data.enforceInterface(DESCRIPTOR);
+                    String r = log();
+                    reply.writeNoException();
+                    reply.writeString(r);
+                    return true;
+                }
+                case TX_REINSTALL_AS_STORE: {
+                    data.enforceInterface(DESCRIPTOR);
+                    String pkg = data.readString();
+                    String path = data.readString();
+                    String r = reinstallAsStore(pkg, path);
+                    reply.writeNoException();
+                    reply.writeString(r);
                     return true;
                 }
                 default:
@@ -353,6 +381,36 @@ public interface ISplitService extends IInterface {
                 remote.transact(TX_INJECT_MOTION, d, null, IBinder.FLAG_ONEWAY);
             } finally {
                 d.recycle();
+            }
+        }
+
+        @Override
+        public String log() throws RemoteException {
+            Parcel d = Parcel.obtain(), r = Parcel.obtain();
+            try {
+                d.writeInterfaceToken(DESCRIPTOR);
+                remote.transact(TX_LOG, d, r, 0);
+                r.readException();
+                return r.readString();
+            } finally {
+                d.recycle();
+                r.recycle();
+            }
+        }
+
+        @Override
+        public String reinstallAsStore(String packageName, String apkPath) throws RemoteException {
+            Parcel d = Parcel.obtain(), r = Parcel.obtain();
+            try {
+                d.writeInterfaceToken(DESCRIPTOR);
+                d.writeString(packageName);
+                d.writeString(apkPath);
+                remote.transact(TX_REINSTALL_AS_STORE, d, r, 0);
+                r.readException();
+                return r.readString();
+            } finally {
+                d.recycle();
+                r.recycle();
             }
         }
 
