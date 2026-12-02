@@ -60,40 +60,67 @@ public final class ShellBridge {
     private int bindAttempts;
     /** Screens currently needing the bridge (car session, preview, settings screen). */
     private int users;
-    private static final long IDLE_STOP_MS = 30_000;
+    private static final long IDLE_STOP_MS = 120_000;
+    private static final long BIND_TIMEOUT_MS = 8_000;
+    /** After an unbind, Shizuku needs a moment to tear the old process down before a new bind. */
+    private static final long REBIND_COOLDOWN_MS = 1_500;
+    private long noBindBefore;
     /** No screen needs the bridge any more: stop its process so nothing keeps running in the background. */
     private final Runnable idleStop = this::stopIfIdle;
+    private final Runnable retry = this::evaluate;
 
     /** If Shizuku never answers a bind (seen after Shizuku restarts), unbind and try again. */
     private final Runnable bindWatchdog = this::onBindTimeout;
 
+    /**
+     * A fresh connection object per bind. Callbacks from an older connection (a bridge process
+     * that is being torn down) are ignored; mixing them up left the bridge stuck in v1.3/1.4.0.
+     */
+    private Connection current;
+
     private void onBindTimeout() {
         if (binding && service == null) {
             L.w("Shizuku user service did not connect in time, retrying (attempt " + bindAttempts + ")");
-            try {
-                Shizuku.unbindUserService(args, connection, bindAttempts >= 2);
-            } catch (Throwable ignored) {
-            }
-            binding = false;
+            dropConnection(bindAttempts >= 2);
             evaluate();
         }
     }
 
-    private final ServiceConnection connection = new ServiceConnection() {
+    private void dropConnection(boolean removeService) {
+        Connection c = current;
+        current = null;
+        binding = false;
+        service = null;
+        main.removeCallbacks(bindWatchdog);
+        if (c != null) {
+            try {
+                if (Shizuku.pingBinder()) Shizuku.unbindUserService(args, c, removeService);
+            } catch (Throwable t) {
+                L.w("unbindUserService: " + t);
+            }
+        }
+        noBindBefore = android.os.SystemClock.uptimeMillis() + REBIND_COOLDOWN_MS;
+    }
+
+    private final class Connection implements ServiceConnection {
         @Override
         public void onServiceConnected(ComponentName name, IBinder binder) {
+            if (this != current) return; // stale
             binding = false;
             main.removeCallbacks(bindWatchdog);
             if (binder == null || !binder.pingBinder()) {
                 L.w("Shizuku user service returned a dead binder");
-                evaluate();
+                dropConnection(false);
+                main.postDelayed(retry, REBIND_COOLDOWN_MS);
                 return;
             }
             ISplitService s = ISplitService.Stub.asInterface(binder);
+            final Connection self = this;
             try {
                 binder.linkToDeath(() -> main.post(() -> {
+                    if (self != current) return;
                     L.w("Bridge process died");
-                    service = null;
+                    dropConnection(false);
                     evaluate();
                 }), 0);
                 serviceInfo = s.info();
@@ -108,12 +135,12 @@ public final class ShellBridge {
 
         @Override
         public void onServiceDisconnected(ComponentName name) {
+            if (this != current) return; // stale
             L.w("Bridge disconnected");
-            service = null;
-            binding = false;
+            dropConnection(false);
             evaluate();
         }
-    };
+    }
 
     public static synchronized ShellBridge get() {
         if (instance == null) instance = new ShellBridge();
@@ -133,6 +160,7 @@ public final class ShellBridge {
         Shizuku.addBinderReceivedListenerSticky(this::evaluate, main);
         Shizuku.addBinderDeadListener(() -> {
             L.w("Shizuku binder died");
+            current = null;
             service = null;
             binding = false;
             evaluate();
@@ -164,14 +192,7 @@ public final class ShellBridge {
         if (users > 0) return;
         if (service == null && !binding) return;
         L.i("Bridge idle: stopping Shizuku user service");
-        main.removeCallbacks(bindWatchdog);
-        try {
-            if (Shizuku.pingBinder()) Shizuku.unbindUserService(args, connection, true);
-        } catch (Throwable t) {
-            L.w("unbindUserService: " + t);
-        }
-        service = null;
-        binding = false;
+        dropConnection(true);
         evaluate();
     }
 
@@ -205,18 +226,29 @@ public final class ShellBridge {
         }
         setState(State.CONNECTING);
         if (!binding) {
+            long wait = noBindBefore - android.os.SystemClock.uptimeMillis();
+            if (wait > 0) {
+                // old bridge process still shutting down
+                main.removeCallbacks(retry);
+                main.postDelayed(retry, wait);
+                return;
+            }
             binding = true;
             bindAttempts++;
+            Connection c = new Connection();
+            current = c;
             main.removeCallbacks(bindWatchdog);
-            main.postDelayed(bindWatchdog, 12_000);
+            main.postDelayed(bindWatchdog, BIND_TIMEOUT_MS);
             try {
                 L.i("Binding Shizuku user service (Shizuku v" + Shizuku.getVersion() + ", uid " + Shizuku.getUid() + ")");
-                Shizuku.bindUserService(args, connection);
+                Shizuku.bindUserService(args, c);
             } catch (Throwable t) {
+                current = null;
                 binding = false;
                 main.removeCallbacks(bindWatchdog);
                 L.e("bindUserService failed", t);
-                main.postDelayed(this::evaluate, 3000);
+                main.removeCallbacks(retry);
+                main.postDelayed(retry, 3000);
             }
         }
     }
@@ -231,13 +263,7 @@ public final class ShellBridge {
 
     /** Kills the bridge process (and therefore all virtual displays). */
     public void shutdown() {
-        try {
-            if (Shizuku.pingBinder()) Shizuku.unbindUserService(args, connection, true);
-        } catch (Throwable t) {
-            L.w("unbindUserService: " + t);
-        }
-        service = null;
-        binding = false;
+        dropConnection(true);
         evaluate();
     }
 
