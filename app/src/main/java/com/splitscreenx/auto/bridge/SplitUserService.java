@@ -430,28 +430,28 @@ public class SplitUserService extends ISplitService.Stub {
         if (force) {
             exec("/system/bin/am", "force-stop", "--user", user, pkg);
         } else if (move && moveExistingTask(pkg, displayId, uid) && waitForTop(displayId, pkg, 2500)) {
-            return "OK:moved";
+            return "OK:moved" + topUser(displayId);
         }
 
         String out = amStart(displayId, component, user);
-        log("I", "am start " + component + " -> " + out.trim().replace('\n', ' '));
+        log("I", "am start --user " + user + " " + component + " -> " + out.trim().replace('\n', ' '));
         if (out.startsWith("Error") || out.contains("Error:") || out.contains("Exception")) {
             return "ERR:" + out.trim();
         }
         // Cold starts of heavy apps (YouTube, Maps) can take several seconds on slow phones.
-        if (waitForTop(displayId, pkg, 7000)) return "OK:started";
+        if (waitForTop(displayId, pkg, 7000)) return "OK:started" + topUser(displayId);
 
         // Not on our display. Only treat it as "stuck elsewhere" if a task of the app really
         // lives on another display — a merely slow start must never be force-stopped.
         boolean elsewhere = taskElsewhere(pkg, displayId, uid) >= 0 || out.contains("brought to the front");
         if (elsewhere && move && moveExistingTask(pkg, displayId, uid) && waitForTop(displayId, pkg, 2500)) {
-            return "OK:moved";
+            return "OK:moved" + topUser(displayId);
         }
         if (elsewhere && autoForce) {
             log("I", pkg + " stuck on another display, force restarting");
             exec("/system/bin/am", "force-stop", "--user", user, pkg);
             amStart(displayId, component, user);
-            if (waitForTop(displayId, pkg, 9000)) return "OK:restarted";
+            if (waitForTop(displayId, pkg, 9000)) return "OK:restarted" + topUser(displayId);
         }
         String top = topPackage(displayId);
         if ("?".equals(top)) return "OK:unverified";
@@ -496,6 +496,19 @@ public class SplitUserService extends ISplitService.Stub {
         } catch (Throwable t) {
             return "?";
         }
+    }
+
+    /** ":u&lt;userId&gt;" of the visible task on the display, so logs prove which user's app (clone or not) runs. */
+    private String topUser(int displayId) {
+        try {
+            for (Object info : rootTasksOn(displayId)) {
+                if (intField(info, "displayId", -1) != displayId) continue;
+                int u = intField(info, "userId", -1);
+                if (u >= 0) return ":u" + u;
+            }
+        } catch (Throwable ignored) {
+        }
+        return "";
     }
 
     /** @return root task id of {@code pkg} on a display that is neither ours nor another managed one, or -1. */

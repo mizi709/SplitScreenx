@@ -209,6 +209,12 @@ Log daripada peranti sebenar (Xiaomi 24122RKC7G, Android 16) menunjukkan car mod
 * APK versi lebih lama ditolak lebih awal dengan mesej jelas, kerana Android tidak membenarkan turun versi.
 * "Pasang semula sebagai Play Store" menggunakan pemasang terpisah yang sama.
 
+### v1.5.2: ujian di kereta dengan klon Dual apps
+
+* **YT Auto: punca disahkan oleh app itu sendiri.** Ia memaparkan *"Video saved: it plays when you open YT Auto in the car"*. UI telefonnya hanyalah alat kawalan, dan video hanya dimainkan dalam skrin Android Auto miliknya. Ini tidak boleh dibetulkan dari pihak kita, walaupun dengan klon. YT Auto kini ditanda `⚠ video hanya di skrin AA app itu` dalam pemilih panel media. Gunakan YouTube/ReVanced, NewPipe, LibreTube, SmartTube, VLC atau Fermata.
+* **Panel terlalu sempit:** log menunjukkan panel peta 377 px @ 235 dpi = 257 dp, di bawah syarat Android CDD (*smallest width* ≥ 320 dp untuk telefon). DPI kini dihadkan supaya setiap panel ≥ 320 dp (contoh: 377 px → 188 dpi = 320×600 dp). Bila panel disempitkan bawah 320 dp, densiti diturunkan sekali selepas seret tamat. Bila panel dilebarkan semula, densiti tidak dinaikkan, untuk elak app di-recreate berulang kali.
+* **Diagnostik:** log pelancaran kini merekod pengguna sasaran dan pengguna sebenar task di paparan (`user=999 -> OK:started:u999`), untuk membuktikan klon benar-benar dilancarkan. Saiz panel juga dilog dalam dp.
+
 ## 8. Had yang diketahui (jujur)
 
 | Isu | Sebab | Mitigasi |

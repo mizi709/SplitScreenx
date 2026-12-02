@@ -33,6 +33,13 @@ public final class AppList {
             "com.google.android.apps.youtube.music", "app.revanced.android.apps.youtube.music",
             "com.spotify.music", "com.netflix.mediaclient", "com.mxtech.videoplayer.ad", "is.xyz.mpv");
 
+    /**
+     * Apps whose phone UI is only a remote: video plays exclusively in their own Android Auto
+     * screen, so it can never appear in a pane. Field-confirmed: YT Auto shows "Video saved: it
+     * plays when you open YT Auto in the car".
+     */
+    public static final List<String> CAR_ONLY_VIDEO = Arrays.asList("dev.begati.youtubeauto");
+
     /** App list reused for this long: opening the picker repeatedly no longer reloads icons / users. */
     private static final long CACHE_MS = 120_000;
 
@@ -59,6 +66,10 @@ public final class AppList {
 
         Entry withRank(int r) {
             return new Entry(label, component, pkg, icon, r, user, userName);
+        }
+
+        public boolean carOnlyVideo() {
+            return CAR_ONLY_VIDEO.contains(pkg);
         }
 
         public boolean suggested() {

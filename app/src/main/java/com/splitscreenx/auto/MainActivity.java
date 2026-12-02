@@ -518,7 +518,9 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
                         ImageView i = new ImageView(ctx);
                         i.setImageDrawable(e.icon);
                         r.addView(i, new LinearLayout.LayoutParams(Ui.dp(ctx, 36), Ui.dp(ctx, 36)));
-                        TextView tv = Ui.text(ctx, e.displayLabel(ctx) + (e.suggested() ? "  ★" : ""), 16, Ui.TEXT);
+                        String sfx = (e.suggested() ? "  ★" : "")
+                                + (e.carOnlyVideo() && slot == Prefs.SLOT_MEDIA ? "  " + t(R.string.picker_car_only_video) : "");
+                        TextView tv = Ui.text(ctx, e.displayLabel(ctx) + sfx, 16, Ui.TEXT);
                         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
                         lp.leftMargin = Ui.dp(ctx, 14);
                         r.addView(tv, lp);

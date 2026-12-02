@@ -58,6 +58,12 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
     private static final long POLL_MS = 5000;
     private static final long CLOSED_GRACE_MS = 5000;
     private static final int MAX_POINTERS = 10;
+    /**
+     * Android's compatibility definition requires handheld screens to be at least 320dp wide
+     * (smallest width). Narrower panes made apps such as Waze switch to odd layouts: field log
+     * had the map pane at 377 px @ 235 dpi = 257 dp.
+     */
+    private static final int MIN_SW_DP = 320;
 
     public final int slot;
     private final Prefs prefs;
@@ -420,7 +426,8 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
             return;
         }
         displayId = id;
-        L.i("Pane " + slot + ": display " + id + " " + vdW + "x" + vdH + "@" + dpi + " perf=" + sessionPerf
+        L.i("Pane " + slot + ": display " + id + " " + vdW + "x" + vdH + "@" + dpi
+                + " (" + (vdW * 160 / dpi) + "x" + (vdH * 160 / dpi) + "dp) perf=" + sessionPerf
                 + " (" + result + ")");
         if (surface == null || hidden) {
             // surface vanished meanwhile / pane hidden; keep the display running headless
@@ -458,15 +465,15 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
                 r = "ERR:" + e;
             }
             final String result = r;
-            main.post(() -> onLaunched(gen, comp, result));
+            main.post(() -> onLaunched(gen, comp, user, result));
         });
     }
 
-    private void onLaunched(int gen, String comp, String result) {
+    private void onLaunched(int gen, String comp, int user, String result) {
         if (gen != generation || released) return;
         launching = false;
         launchedAt = SystemClock.uptimeMillis();
-        L.i("Pane " + slot + ": launch " + comp + " -> " + result);
+        L.i("Pane " + slot + ": launch " + comp + " user=" + user + " -> " + result);
         if (pendingLaunch) {
             boolean f = pendingForce;
             pendingLaunch = false;
@@ -534,9 +541,15 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
         int newH = Math.max(16, Math.round(viewH * res));
         int ref = Math.max(16, Math.round((densityRefPx > 0 ? densityRefPx : viewH) * res));
         int wantDpi = Math.max(72, Math.min(640, Math.round(ref / 3f * prefs.density(slot))));
-        // Only re-derive the density when the reference really changed (rotation, other car
-        // screen): a density change recreates most apps' activities.
-        if (fresh || dpi <= 0 || Math.abs(wantDpi - dpi) > dpi * 0.15f) dpi = wantDpi;
+        int swCap = Math.max(72, Math.min(newW, newH) * 160 / MIN_SW_DP);
+        if (fresh || dpi <= 0 || Math.abs(wantDpi - dpi) > dpi * 0.15f) {
+            // new session / rotation / other car screen
+            dpi = Math.min(wantDpi, swCap);
+        } else if (dpi > swCap * 1.05f) {
+            // pane made narrower than 320dp: lower the density once (only on drag end, never while
+            // dragging); widening never raises it again, so the app is not recreated back and forth
+            dpi = swCap;
+        }
         vdW = newW;
         vdH = newH;
     }

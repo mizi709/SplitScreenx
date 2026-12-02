@@ -515,6 +515,7 @@ public class SplitLayout extends FrameLayout implements DividerView.Callback, Pa
         row.addView(icon, new LinearLayout.LayoutParams(Ui.dp(c, 40), Ui.dp(c, 40)));
         String suffix = e.suggested() ? "  ★" : "";
         if (taken) suffix += "  " + t(R.string.picker_in_other_pane);
+        if (e.carOnlyVideo() && pane.slot == Prefs.SLOT_MEDIA) suffix += "  " + t(R.string.picker_car_only_video);
         TextView label = Ui.text(c, e.displayLabel(c) + suffix, 16, taken ? Ui.TEXT_DIM : Ui.TEXT);
         label.setSingleLine(true);
         label.setEllipsize(TextUtils.TruncateAt.END);
