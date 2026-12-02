@@ -38,6 +38,7 @@
     <string name="action_update_from_apk">Update from APK file</string>
     <string name="action_video_test">🧪 Video test</string>
     <string name="apk_not_ours">This file is not a SplitScreenX APK (%1$s).</string>
+    <string name="apk_older">This APK is version %1$s, older than the installed %2$s. Android does not allow downgrading here.</string>
     <string name="app_name" translatable="false">SplitScreenX</string>
     <string name="app_none">(none)</string>
     <string name="apps_clone_hint">Waze / YT Auto show no map / no video while Android Auto is connected? Use a clone: Xiaomi Dual apps or Shelter (work profile), then pick the app tagged [Dual apps] / [Profile].</string>
@@ -64,8 +65,7 @@
     <string name="disclaimer_title">Usage disclaimer</string>
     <string name="divider_description">Pane divider — drag to resize, tap for the menu</string>
     <string name="empty">(empty)</string>
-    <string name="guide_body">A. Shizuku (no root)\n  1. Install Shizuku. Enable Developer options → Wireless debugging.\n  2. In Shizuku: \"Start via Wireless debugging\" (pair once).\n  3. Come back here → \"Grant permission\".\n  Shizuku must be started again after every reboot.\n\nB. Make Android Auto show this app\n  • Tap \"Reinstall as Play Store\" above (uses Shizuku), OR\n  • Install with KingInstaller using installer \"com.android.vending\", OR\n  • Android Auto → tap \"Version\" 10× → ⋮ Developer settings → enable \"Unknown sources\".\n  • Then Android Auto → Customize launcher → tick SplitScreenX.\n\nC. In the car\n  • Open SplitScreenX from the Android Auto launcher.\n  • Drag the divider to resize (snaps at 1/3, 1/2, 2/3). Portrait screens stack the panes.\n  • Tap the divider for the menu: Back, Change app, Reopen, Fullscreen, Swap panes, Video test.\n  • The car Back button goes to the pane touched last.\n\nD. No map (Waze) or no video (audio only)\n  • Cause: apps with Android Auto support (Waze, YT Auto) detect the Android Auto connection and switch their phone UI to a \"companion\" mode.\n  • Fix: use a CLONE in another profile — it cannot see Android Auto. Xiaomi: Settings → Apps → Dual apps, or install Shelter (F-Droid) and clone the app. Then pick the app tagged [Dual apps] / [Profile].\n  • Menu → 🧪 Video test: moving colour bars = the pane works, the problem is the app itself.\n  • Players that render video in their phone UI work best: YouTube / ReVanced, NewPipe, LibreTube, SmartTube, VLC, Fermata.\n\nE. Phone heat &amp; battery\n  • Use the Cool or Balanced preset; \"switch to Cool when hot\" is on by default.\n  • Main heat sources: wireless Android Auto (Wi-Fi + video encoder), video decoding, GPU maps and wireless charging. A USB cable and airflow help.\n  • The SplitScreenX bridge stops by itself 2 minutes after it is no longer used.\n\nF. Updating the app\n  • Use \"Update from APK file\" (needs Shizuku) so the app stays registered as Play Store. A normal install hides it from Android Auto again.\n\nG. Black pane / app does not appear\n  • Menu → ⟲ Force start. Android 10–12: keep the phone unlocked.\n  • Copy the Diagnostic log + Bridge log and send them for analysis.</string>
-    <string name="install_process_closed">The installer closed this app (this usually means it worked): %1$s</string>
+    <string name="guide_body">A. Shizuku (no root)\n  1. Install Shizuku. Enable Developer options → Wireless debugging.\n  2. In Shizuku: \"Start via Wireless debugging\" (pair once).\n  3. Come back here → \"Grant permission\".\n  Shizuku must be started again after every reboot.\n\nB. Make Android Auto show this app\n  • Tap \"Reinstall as Play Store\" above (uses Shizuku), OR\n  • Install with KingInstaller using installer \"com.android.vending\", OR\n  • Android Auto → tap \"Version\" 10× → ⋮ Developer settings → enable \"Unknown sources\".\n  • Then Android Auto → Customize launcher → tick SplitScreenX.\n\nC. In the car\n  • Open SplitScreenX from the Android Auto launcher.\n  • Drag the divider to resize (snaps at 1/3, 1/2, 2/3). Portrait screens stack the panes.\n  • Tap the divider for the menu: Back, Change app, Reopen, Fullscreen, Swap panes, Video test.\n  • The car Back button goes to the pane touched last.\n\nD. No map (Waze) or no video (audio only)\n  • Cause: apps with Android Auto support (Waze, YT Auto) detect the Android Auto connection and switch their phone UI to a \"companion\" mode.\n  • Fix: use a CLONE in another profile — it cannot see Android Auto. Xiaomi: Settings → Apps → Dual apps, or install Shelter (F-Droid) and clone the app. Then pick the app tagged [Dual apps] / [Profile].\n  • Menu → 🧪 Video test: moving colour bars = the pane works, the problem is the app itself.\n  • Players that render video in their phone UI work best: YouTube / ReVanced, NewPipe, LibreTube, SmartTube, VLC, Fermata.\n\nE. Phone heat &amp; battery\n  • Use the Cool or Balanced preset; \"switch to Cool when hot\" is on by default.\n  • Main heat sources: wireless Android Auto (Wi-Fi + video encoder), video decoding, GPU maps and wireless charging. A USB cable and airflow help.\n  • The SplitScreenX bridge stops by itself 2 minutes after it is no longer used.\n\nF. Updating the app\n  • Use \"Update from APK file\" (needs Shizuku) so the app stays registered as Play Store. A normal install hides it from Android Auto again.\n  • The app closes during the update and reopens by itself; the result is shown afterwards.\n\nG. Black pane / app does not appear\n  • Menu → ⟲ Force start. Android 10–12: keep the phone unlocked.\n  • Copy the Diagnostic log + Bridge log and send them for analysis.</string>
     <string name="installer_header">Install source (checked by Android Auto):</string>
     <string name="installer_initiating">Initiating</string>
     <string name="installer_installer">Installer</string>
@@ -124,7 +124,6 @@
     <string name="reinstall_body">Shizuku will reinstall SplitScreenX with installer com.android.vending (same as KingInstaller). Settings are kept. The app closes itself; open it again after ~10 seconds.</string>
     <string name="reinstall_title">Reinstall as Play Store?</string>
     <string name="reinstalling">Reinstalling…</string>
-    <string name="result">Result</string>
     <string name="side_bottom">Bottom</string>
     <string name="side_left">Left</string>
     <string name="side_right">Right</string>
@@ -140,7 +139,12 @@
     <string name="thermal_moderate">hot — cool preset used automatically</string>
     <string name="thermal_normal">normal</string>
     <string name="thermal_severe">very hot — reduce load / let the phone cool down</string>
+    <string name="update_done">✓ Update installed. SplitScreenX is now version %1$s (installer: Play Store).</string>
     <string name="update_failed">Failed: %1$s</string>
-    <string name="update_ok">Installed successfully (%1$s).</string>
+    <string name="update_failed_log">The update was not installed. Installer output:\n\n%1$s</string>
+    <string name="update_running">The update is still installing…</string>
+    <string name="update_started_body">The update is installing in the background. SplitScreenX will close by itself and reopen automatically in about 10–30 seconds. This is normal, not a crash.\n\nIf it does not reopen, open it by hand: the result is shown then.</string>
+    <string name="update_started_title">Installing…</string>
     <string name="update_title">Update</string>
+    <string name="update_waiting_bridge">APK selected. Waiting for Shizuku to connect, then the update starts…</string>
 </resources>

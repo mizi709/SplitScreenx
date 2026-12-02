@@ -197,6 +197,18 @@ Log daripada peranti sebenar (Xiaomi 24122RKC7G, Android 16) menunjukkan car mod
 | 16 | Kualiti | Logik `pm install` diduplikasi | Disatukan (`pmInstallAsStore`) |
 | 17 | i18n | UI hanya BM | **Dwibahasa BM/English**: `values` (EN) + `values-ms` (BM), 142 rentetan. Pilihan Auto / BM / EN dalam app, dan `localeConfig` untuk tetapan bahasa per-app Android 13+ |
 
+### v1.5.1: "Kemas kini dari fail APK" menyebabkan app tertutup tanpa dikemas kini
+
+**Punca:** apabila Android menggantikan app, proses app dibunuh. Shizuku (`daemon(false)`) kemudian turut membunuh bridge, dan `pm install` sedang berjalan *di dalam* bridge. Jika pemasangan belum sampai ke commit, ia terbantut senyap: app nampak "crash" dan versi kekal. Selain itu, jika HyperOS membunuh app semasa pemilih fail dibuka, keputusan pemilih hilang kerana bridge belum bersambung.
+
+**Pembetulan:**
+* **Pemasang terpisah.** Bridge menyalin APK ke `/data/local/tmp`, kemudian melancarkan skrip dalam sesi sendiri (`setsid`, I/O ke `/dev/null`). OK hanya dipulangkan selepas skrip mengesahkan ia berjalan. Skrip mencuba varian flag `pm install`, menulis log, membersihkan fail sementara, dan **membuka semula app** selepas berjaya.
+* Diuji pada JVM/shell dengan `pm`/`am` palsu: 8 senario (dash & bash), termasuk bridge dan kumpulan prosesnya dibunuh serta-merta. Pemasang tetap selesai dan app dibuka semula.
+* App menerangkan bahawa ia akan tertutup dan dibuka semula sendiri. Selepas dibuka semula, log pemasang dibaca untuk paparkan **berjaya** atau **output kegagalan sebenar**.
+* Pilihan APK disimpan jika bridge belum bersambung, dan diproses sebaik bridge sedia.
+* APK versi lebih lama ditolak lebih awal dengan mesej jelas, kerana Android tidak membenarkan turun versi.
+* "Pasang semula sebagai Play Store" menggunakan pemasang terpisah yang sama.
+
 ## 8. Had yang diketahui (jujur)
 
 | Isu | Sebab | Mitigasi |

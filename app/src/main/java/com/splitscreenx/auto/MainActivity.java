@@ -55,6 +55,9 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
     private TextView logText;
     private boolean installerIsStore = true;
     private boolean storePromptShown;
+    /** APK picked while the bridge was not connected yet (e.g. HyperOS killed us behind the picker). */
+    private android.net.Uri pendingUpdateUri;
+    private boolean checkingInstall;
 
     @Override
     protected void attachBaseContext(Context base) {
@@ -119,6 +122,7 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
         refreshInstaller();
         refreshLog();
         if (!prefs.disclaimerAccepted()) showDisclaimer();
+        checkPendingInstall();
     }
 
     @Override
@@ -133,6 +137,12 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
         refreshStatus();
         if (state == ShellBridge.State.READY) {
             AppList.invalidate(); // clones become listable once the bridge is up
+            if (pendingUpdateUri != null) {
+                android.net.Uri u = pendingUpdateUri;
+                pendingUpdateUri = null;
+                startUpdate(u);
+            }
+            checkPendingInstall();
             maybePromptStoreInstall();
         }
     }
@@ -304,16 +314,11 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
                         try {
                             r = s.reinstallAsStore(getPackageName(), apk);
                         } catch (Exception e) {
-                            r = t(R.string.install_process_closed, String.valueOf(e));
+                            r = "ERR:" + e;
                         }
-                        final String msg = r;
-                        L.i("Reinstall result: " + msg);
-                        main.post(() -> {
-                            if (isFinishing()) return;
-                            new AlertDialog.Builder(this).setTitle(t(R.string.result)).setMessage(msg)
-                                    .setPositiveButton("OK", null).show();
-                            refreshInstaller();
-                        });
+                        final String res = r;
+                        L.i("Reinstall: " + res);
+                        main.post(() -> onInstallStarted(res));
                     });
                 })
                 .setNegativeButton(t(R.string.action_cancel), null)
@@ -340,15 +345,26 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode != REQ_PICK_APK || resultCode != RESULT_OK || data == null || data.getData() == null) return;
-        final android.net.Uri uri = data.getData();
-        ISplitService s = ShellBridge.get().service();
+        android.net.Uri uri = data.getData();
+        if (ShellBridge.get().service() == null) {
+            // The picker can outlive our process on aggressive ROMs: wait for the bridge, do not drop it.
+            pendingUpdateUri = uri;
+            toast(t(R.string.update_waiting_bridge));
+            ShellBridge.get().evaluate();
+            return;
+        }
+        startUpdate(uri);
+    }
+
+    private void startUpdate(final android.net.Uri uri) {
+        final ISplitService s = ShellBridge.get().service();
         if (s == null) {
-            toast(ShellBridge.describe(this, ShellBridge.get().state()));
+            pendingUpdateUri = uri;
             return;
         }
         toast(t(R.string.checking_apk));
         ShellBridge.IO.execute(() -> {
-            String msg;
+            String res;
             java.io.File tmp = new java.io.File(getCacheDir(), "update.apk");
             try {
                 try (java.io.InputStream in = getContentResolver().openInputStream(uri);
@@ -360,28 +376,87 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
                 }
                 android.content.pm.PackageInfo pi = getPackageManager().getPackageArchiveInfo(tmp.getPath(), 0);
                 if (pi == null || !getPackageName().equals(pi.packageName)) {
-                    msg = t(R.string.apk_not_ours, pi != null ? pi.packageName : "?");
+                    res = "MSG:" + t(R.string.apk_not_ours, pi != null ? pi.packageName : "?");
+                } else if (versionCodeOf(pi) < BuildConfig.VERSION_CODE) {
+                    res = "MSG:" + t(R.string.apk_older, pi.versionName, BuildConfig.VERSION_NAME);
                 } else {
-                    L.i("Installing update " + pi.versionName + " as Play Store");
+                    L.i("Installing update " + pi.versionName + " as Play Store (detached)");
                     try (android.os.ParcelFileDescriptor pfd = android.os.ParcelFileDescriptor.open(tmp,
                             android.os.ParcelFileDescriptor.MODE_READ_ONLY)) {
-                        String r = s.installApk(pfd, tmp.length());
-                        msg = r.startsWith("OK") ? t(R.string.update_ok, pi.versionName) : t(R.string.update_failed, r);
+                        res = s.installApk(pfd, tmp.length());
                     }
                 }
             } catch (Exception e) {
-                // the package manager kills this process when it replaces the app
-                msg = t(R.string.install_process_closed, String.valueOf(e));
+                res = "ERR:" + e;
             } finally {
                 //noinspection ResultOfMethodCallIgnored
                 tmp.delete();
             }
-            final String m = msg;
-            L.i("Update result: " + m);
+            final String r = res;
+            L.i("Update: " + r);
+            main.post(() -> onInstallStarted(r));
+        });
+    }
+
+    @SuppressWarnings("deprecation")
+    private static long versionCodeOf(android.content.pm.PackageInfo pi) {
+        return Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : pi.versionCode;
+    }
+
+    /** Result of handing an install to the bridge (the install itself continues in the background). */
+    private void onInstallStarted(String res) {
+        if (isFinishing()) return;
+        if (res != null && res.startsWith("OK")) {
+            prefs.setPendingInstallAt(System.currentTimeMillis());
+            new AlertDialog.Builder(this)
+                    .setTitle(t(R.string.update_started_title))
+                    .setMessage(t(R.string.update_started_body))
+                    .setPositiveButton("OK", null)
+                    .show();
+        } else {
+            String msg = res != null && res.startsWith("MSG:") ? res.substring(4) : t(R.string.update_failed, res);
+            new AlertDialog.Builder(this).setTitle(t(R.string.update_title)).setMessage(msg)
+                    .setPositiveButton("OK", null).show();
+        }
+    }
+
+    /** After the app was reopened by the installer (or by hand): report success or the failure log. */
+    private void checkPendingInstall() {
+        long at = prefs.pendingInstallAt();
+        if (at == 0 || checkingInstall) return;
+        ISplitService s = ShellBridge.get().service();
+        if (s == null) return; // runs again on READY
+        checkingInstall = true;
+        ShellBridge.IO.execute(() -> {
+            String log;
+            try {
+                log = s.installResult();
+            } catch (Exception e) {
+                log = null;
+            }
+            final String l = log;
             main.post(() -> {
-                if (isFinishing()) return;
-                new AlertDialog.Builder(this).setTitle(t(R.string.update_title)).setMessage(m)
-                        .setPositiveButton("OK", null).show();
+                checkingInstall = false;
+                if (l == null || isFinishing()) return;
+                if (l.startsWith("RUNNING")) {
+                    toast(t(R.string.update_running));
+                    return;
+                }
+                if (l.isEmpty()) {
+                    // no log left: fine if it is old, otherwise keep waiting for it
+                    if (System.currentTimeMillis() - at > 10 * 60_000) prefs.setPendingInstallAt(0);
+                    return;
+                }
+                prefs.setPendingInstallAt(0);
+                L.i("Install log: " + l.replace('\n', ' '));
+                boolean ok = l.contains("result=ok");
+                new AlertDialog.Builder(this)
+                        .setTitle(t(R.string.update_title))
+                        .setMessage(ok ? t(R.string.update_done, BuildConfig.VERSION_NAME)
+                                : t(R.string.update_failed_log, l.trim()))
+                        .setPositiveButton("OK", null)
+                        .show();
+                refreshInstaller();
             });
         });
     }

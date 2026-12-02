@@ -18,7 +18,7 @@ import android.view.Surface;
 public interface ISplitService extends IInterface {
 
     String DESCRIPTOR = "com.splitscreenx.auto.bridge.ISplitService";
-    int PROTOCOL_VERSION = 5;
+    int PROTOCOL_VERSION = 6;
 
     /** Shizuku sends this code when the user service must exit. */
     int TX_DESTROY = 16777115;
@@ -38,6 +38,7 @@ public interface ISplitService extends IInterface {
     int TX_CAR_MODE = IBinder.FIRST_CALL_TRANSACTION + 12;
     int TX_INSTALL_APK = IBinder.FIRST_CALL_TRANSACTION + 13;
     int TX_LIST_OTHER_USER_APPS = IBinder.FIRST_CALL_TRANSACTION + 14;
+    int TX_INSTALL_RESULT = IBinder.FIRST_CALL_TRANSACTION + 15;
 
     // carMode ops
     int CAR_MODE_QUERY = 0;
@@ -97,9 +98,14 @@ public interface ISplitService extends IInterface {
 
     /**
      * Installs an APK streamed from {@code apk} with installer = com.android.vending, so updates
-     * keep Android Auto visibility without KingInstaller.
+     * keep Android Auto visibility without KingInstaller. The install runs in a detached process
+     * (it survives the app and this bridge being killed while the app is replaced) and reopens
+     * the app when done. Returns "OK:started" or "ERR:...".
      */
     String installApk(android.os.ParcelFileDescriptor apk, long size) throws RemoteException;
+
+    /** Log of the last detached install ("" if none); the log is deleted once read. */
+    String installResult() throws RemoteException;
 
     /**
      * Launcher activities of every other user / profile on the phone (Xiaomi Dual apps,
@@ -236,6 +242,13 @@ public interface ISplitService extends IInterface {
                     String pkg = data.readString();
                     String path = data.readString();
                     String r = reinstallAsStore(pkg, path);
+                    reply.writeNoException();
+                    reply.writeString(r);
+                    return true;
+                }
+                case TX_INSTALL_RESULT: {
+                    data.enforceInterface(DESCRIPTOR);
+                    String r = installResult();
                     reply.writeNoException();
                     reply.writeString(r);
                     return true;
@@ -435,6 +448,20 @@ public interface ISplitService extends IInterface {
                 remote.transact(TX_INJECT_MOTION, d, null, IBinder.FLAG_ONEWAY);
             } finally {
                 d.recycle();
+            }
+        }
+
+        @Override
+        public String installResult() throws RemoteException {
+            Parcel d = Parcel.obtain(), r = Parcel.obtain();
+            try {
+                d.writeInterfaceToken(DESCRIPTOR);
+                remote.transact(TX_INSTALL_RESULT, d, r, 0);
+                r.readException();
+                return r.readString();
+            } finally {
+                d.recycle();
+                r.recycle();
             }
         }
 

@@ -669,37 +669,58 @@ public class SplitUserService extends ISplitService.Stub {
 
     // ---------------------------------------------------------------- install as Play Store
 
-    /** pm install with installer = Play Store; tries newer flags first, older ones if unknown. */
-    private static String pmInstallAsStore(String path) {
-        String[][] variants = {
-                {"--install-reason", "0", "--package-source", "2"},
-                {"--install-reason", "0", "--pkg-source", "2"},
-                {"--install-reason", "0"},
-                {},
-        };
-        String out = "";
-        for (String[] extra : variants) {
-            List<String> cmd = new ArrayList<>(Arrays.asList("/system/bin/pm", "install", "-r", "-i", "com.android.vending"));
-            cmd.addAll(Arrays.asList(extra));
-            cmd.add(path);
-            out = execTimeout(180, cmd.toArray(new String[0])).trim();
-            log("I", "pm install " + Arrays.toString(extra) + " -> " + out.replace('\n', ' '));
-            if (out.contains("Success")) return "OK:" + String.join(" ", extra);
-            String low = out.toLowerCase(Locale.ROOT);
-            boolean optionProblem = low.contains("unknown option") || low.contains("unknown argument")
-                    || low.contains("illegal") || low.contains("invalid option");
-            if (!optionProblem) break;
+    private static final String TMP_DIR = "/data/local/tmp";
+    private static final String UPDATE_APK = TMP_DIR + "/splitx-update.apk";
+    private static final String UPDATE_SCRIPT = TMP_DIR + "/splitx-update.sh";
+    private static final String UPDATE_LOG = TMP_DIR + "/splitx-update.log";
+
+    /**
+     * Runs "pm install -i com.android.vending" in a detached shell (own session via setsid).
+     *
+     * Why detached: replacing the app kills the app process; Shizuku then kills this bridge
+     * (daemon=false), and an install running inside the bridge could die with it — the app
+     * "crashed" and the version did not change. The detached script survives both, writes its
+     * result to a log and reopens the app when the update succeeded.
+     */
+    private static String startDetachedInstall(String apkPath, boolean deleteApk) {
+        java.io.File log = new java.io.File(UPDATE_LOG);
+        java.io.File script = new java.io.File(UPDATE_SCRIPT);
+        if (script.exists() && System.currentTimeMillis() - script.lastModified() < 180_000) {
+            return "ERR:busy (an update is already running)";
         }
-        return "ERR:" + out;
+        String sh = InstallScript.build(apkPath, deleteApk, UPDATE_LOG, UPDATE_SCRIPT, "/system/bin/pm",
+                "/system/bin/am", com.splitscreenx.auto.BuildConfig.APPLICATION_ID + "/.MainActivity");
+        try {
+            //noinspection ResultOfMethodCallIgnored
+            log.delete();
+            try (java.io.FileWriter w = new java.io.FileWriter(script, false)) {
+                w.write(sh);
+            }
+            java.io.File devNull = new java.io.File("/dev/null");
+            java.io.File setsid = new java.io.File("/system/bin/setsid");
+            ProcessBuilder pb = setsid.exists()
+                    // own session straight away: killing the bridge (and its process group) cannot reach it
+                    ? new ProcessBuilder(setsid.getPath(), "/system/bin/sh", UPDATE_SCRIPT)
+                    : new ProcessBuilder("/system/bin/sh", "-c",
+                    "trap '' HUP; /system/bin/sh " + UPDATE_SCRIPT + " &");
+            pb.redirectInput(devNull).redirectOutput(devNull).redirectError(devNull).start();
+            // Only report "started" once the script is really running (it writes the log first).
+            long end = SystemClock.uptimeMillis() + 5000;
+            while (!log.exists() && SystemClock.uptimeMillis() < end) SystemClock.sleep(50);
+            if (!log.exists()) return "ERR:installer did not start";
+            log("I", "detached install started for " + apkPath + (setsid.exists() ? " (setsid)" : " (nohup)"));
+            return "OK:started";
+        } catch (Throwable t) {
+            log("W", "detached install failed to start: " + t);
+            return "ERR:" + t;
+        }
     }
 
     @Override
     public String installApk(android.os.ParcelFileDescriptor apk, long size) {
         if (apk == null || size <= 0 || size > 512L * 1024 * 1024) return "ERR:invalid apk";
-        // copy once to a shell-owned temp file, then reuse it for every pm variant
-        String tmp = "/data/local/tmp/splitx-update.apk";
         try (java.io.InputStream in = new android.os.ParcelFileDescriptor.AutoCloseInputStream(apk);
-             java.io.FileOutputStream out = new java.io.FileOutputStream(tmp)) {
+             java.io.FileOutputStream out = new java.io.FileOutputStream(UPDATE_APK)) {
             byte[] buf = new byte[64 * 1024];
             long total = 0;
             int n;
@@ -711,28 +732,36 @@ public class SplitUserService extends ISplitService.Stub {
         } catch (Throwable t) {
             return "ERR:copy failed: " + t;
         }
-        try {
-            return pmInstallAsStore(tmp);
-        } finally {
-            exec("/system/bin/rm", "-f", tmp);
-        }
+        return startDetachedInstall(UPDATE_APK, true);
     }
 
     @Override
     public String reinstallAsStore(String packageName, String apkPath) {
         if (packageName == null || !PACKAGE.matcher(packageName).matches()) return "ERR:invalid package";
-        if (apkPath == null || !apkPath.startsWith("/data/app/") || !apkPath.endsWith(".apk") || apkPath.contains("..")) {
+        if (apkPath == null || !apkPath.startsWith("/data/app/") || !apkPath.endsWith(".apk") || apkPath.contains("..")
+                || apkPath.contains("'")) {
             return "ERR:invalid apk path";
         }
         String where = exec("/system/bin/pm", "path", packageName);
         if (!where.contains(apkPath)) return "ERR:apk does not belong to " + packageName;
-        String tmp = "/data/local/tmp/splitx-reinstall.apk";
-        String cp = exec("/system/bin/cp", apkPath, tmp);
-        String src = cp.trim().isEmpty() ? tmp : apkPath;
+        // the original APK disappears while the package is replaced: install from a copy
+        String cp = exec("/system/bin/cp", apkPath, UPDATE_APK);
+        if (cp.trim().isEmpty()) return startDetachedInstall(UPDATE_APK, true);
+        return startDetachedInstall(apkPath, false);
+    }
+
+    @Override
+    public String installResult() {
+        java.io.File log = new java.io.File(UPDATE_LOG);
+        if (!log.exists()) return "";
         try {
-            return pmInstallAsStore(src);
-        } finally {
-            if (src.equals(tmp)) exec("/system/bin/rm", "-f", tmp);
+            String text = new String(java.nio.file.Files.readAllBytes(log.toPath()), StandardCharsets.UTF_8);
+            if (!text.contains("result=")) return "RUNNING\n" + text;
+            //noinspection ResultOfMethodCallIgnored
+            log.delete();
+            return text;
+        } catch (Throwable t) {
+            return "ERR:" + t;
         }
     }
 

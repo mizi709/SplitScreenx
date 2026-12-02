@@ -205,6 +205,15 @@ public final class Prefs {
         sp.edit().putBoolean("disclaimer_v1", true).apply();
     }
 
+    /** Time a detached install/update was started (0 = none pending). */
+    public long pendingInstallAt() {
+        return sp.getLong("pending_install_at", 0);
+    }
+
+    public void setPendingInstallAt(long t) {
+        sp.edit().putLong("pending_install_at", t).apply();
+    }
+
     public boolean flag(String key) {
         return sp.getBoolean(key, false);
     }
