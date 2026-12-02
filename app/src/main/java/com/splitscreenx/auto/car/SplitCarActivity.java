@@ -23,6 +23,7 @@ public class SplitCarActivity extends CarActivity {
 
     private SplitLayout layout;
     private boolean resumed;
+    private int frameRate;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -40,7 +41,8 @@ public class SplitCarActivity extends CarActivity {
                 L.w("Car activity restarted " + since + " ms after hiding car mode; feature turned off");
             }
             ShellBridge.get().start();
-            layout = new SplitLayout(this);
+            layout = new SplitLayout(this, true);
+            if (frameRate > 0) layout.setHostFrameRate(frameRate);
             setContentView(layout);
         } catch (Throwable t) {
             L.e("Car UI init failed", t);
@@ -100,6 +102,19 @@ public class SplitCarActivity extends CarActivity {
         layout = null;
         L.i("Car activity destroyed");
         super.onDestroy();
+    }
+
+    /** Android Auto reports the projection stream's frame rate (e.g. 30 or 60). */
+    @Override
+    public void onFrameRateChange(int fps) {
+        super.onFrameRateChange(fps);
+        L.i("Android Auto frame rate: " + fps);
+        frameRate = fps;
+        try {
+            if (layout != null && fps > 0) layout.setHostFrameRate(fps);
+        } catch (Throwable t) {
+            L.e("onFrameRateChange", t);
+        }
     }
 
     @Override

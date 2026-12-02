@@ -18,7 +18,7 @@ import android.view.Surface;
 public interface ISplitService extends IInterface {
 
     String DESCRIPTOR = "com.splitscreenx.auto.bridge.ISplitService";
-    int PROTOCOL_VERSION = 6;
+    int PROTOCOL_VERSION = 7;
 
     /** Shizuku sends this code when the user service must exit. */
     int TX_DESTROY = 16777115;
@@ -49,6 +49,8 @@ public interface ISplitService extends IInterface {
     int DISPLAY_OPT_IME_LOCAL = 1;          // show the soft keyboard on the virtual display
     int DISPLAY_OPT_DESTROY_ON_RELEASE = 2; // close apps (instead of moving them to the phone) on release
     int DISPLAY_OPT_FPS_30 = 4;             // cap the display at 30 Hz (Android 14+): less GPU work / heat
+    /** Requested refresh rate in bits 8..15 of the options (0 = display default). Android 14+. */
+    int DISPLAY_OPT_FPS_SHIFT = 8;
 
     // launch options
     int LAUNCH_OPT_MOVE_EXISTING = 1; // move an already running task of the app onto the display

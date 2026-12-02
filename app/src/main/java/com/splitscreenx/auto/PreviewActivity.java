@@ -22,7 +22,7 @@ public class PreviewActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        layout = new SplitLayout(this);
+        layout = new SplitLayout(this, false);
         setContentView(layout);
     }
 

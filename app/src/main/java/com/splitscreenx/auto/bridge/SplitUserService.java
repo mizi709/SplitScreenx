@@ -210,8 +210,9 @@ public class SplitUserService extends ISplitService.Stub {
         for (int flags : flagAttempts(options)) {
             for (String pkg : callerPackages()) {
                 try {
-                    vd = create(displayManager(pkg), safeName, width, height, dpi, surface, flags,
-                            (options & DISPLAY_OPT_FPS_30) != 0);
+                    int fps = (options >> DISPLAY_OPT_FPS_SHIFT) & 0xFF;
+                    if (fps == 0 && (options & DISPLAY_OPT_FPS_30) != 0) fps = 30;
+                    vd = create(displayManager(pkg), safeName, width, height, dpi, surface, flags, fps);
                     if (vd != null) {
                         usedFlags = flags;
                         break outer;
@@ -243,7 +244,8 @@ public class SplitUserService extends ISplitService.Stub {
         }
         if ((options & DISPLAY_OPT_IME_LOCAL) != 0 && (usedFlags & VD_TRUSTED) != 0) setImeLocal(id);
         startKeepAwake();
-        log("I", "display " + id + " " + width + "x" + height + "@" + dpi + " flags=0x" + Integer.toHexString(usedFlags));
+        log("I", "display " + id + " " + width + "x" + height + "@" + dpi + " flags=0x" + Integer.toHexString(usedFlags)
+                + " fps=" + ((options >> DISPLAY_OPT_FPS_SHIFT) & 0xFF));
         return "OK:" + id + ":" + usedFlags;
     }
 
@@ -307,18 +309,18 @@ public class SplitUserService extends ISplitService.Stub {
     }
 
     private static VirtualDisplay create(DisplayManager dm, String name, int w, int h, int dpi, Surface surface,
-                                         int flags, boolean fps30) {
-        if (fps30 && Build.VERSION.SDK_INT >= 34) {
+                                         int flags, int fps) {
+        if (fps > 0 && Build.VERSION.SDK_INT >= 34) {
             try {
                 android.hardware.display.VirtualDisplayConfig.Builder b =
                         new android.hardware.display.VirtualDisplayConfig.Builder(name, w, h, dpi).setFlags(flags);
                 if (surface != null) b.setSurface(surface);
-                b.setRequestedRefreshRate(30f);
+                b.setRequestedRefreshRate(fps);
                 return dm.createVirtualDisplay(b.build());
             } catch (SecurityException e) {
                 throw e; // flags not allowed: let the caller try the next flag set
             } catch (Throwable t) {
-                log("W", "30 Hz config not supported, using default rate: " + t);
+                log("W", fps + " Hz config not supported, using default rate: " + t);
             }
         }
         return dm.createVirtualDisplay(name, w, h, dpi, surface, flags);

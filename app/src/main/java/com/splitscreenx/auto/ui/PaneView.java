@@ -16,6 +16,8 @@ import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.Surface;
+import android.view.SurfaceHolder;
+import android.view.SurfaceView;
 import android.view.TextureView;
 import android.view.View;
 import android.view.ViewOutlineProvider;
@@ -74,7 +76,17 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
      * surface/resize/release calls of the other pane. Order within a pane is preserved.
      */
     private final ExecutorService io;
+    /**
+     * Output: TextureView (standard: rounded corners, undistorted preview while resizing) or
+     * SurfaceView (fast: composited directly by the system, no texture copy through our window).
+     * Exactly one is non-null.
+     */
     private final TextureView texture;
+    private final SurfaceView surfaceView;
+    private final boolean fast;
+    private final boolean car;
+    /** Frame rate of the screen we are shown on (Android Auto stream or phone display). */
+    private int hostFps;
     private final LinearLayout overlay;
     private final ImageView overlayIcon;
     private final TextView overlayText;
@@ -116,10 +128,12 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
     private final Runnable resetTransform = this::doResetTransform;
     private final Runnable poll = this::poll;
 
-    public PaneView(Context context, int slot, Prefs prefs) {
+    public PaneView(Context context, int slot, Prefs prefs, boolean car) {
         super(context);
         this.slot = slot;
         this.prefs = prefs;
+        this.car = car;
+        this.fast = prefs.fastRender(car);
         io = Executors.newSingleThreadExecutor(r -> {
             Thread t = new Thread(r, "splitx-pane-" + slot);
             t.setDaemon(true);
@@ -129,20 +143,42 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
             props[i] = new MotionEvent.PointerProperties();
             coords[i] = new MotionEvent.PointerCoords();
         }
-        // No background: the opaque TextureView covers the pane (avoids a full-pane overdraw per frame).
-        final float radius = Ui.dp(context, 14);
-        setOutlineProvider(new ViewOutlineProvider() {
-            @Override
-            public void getOutline(View view, Outline outline) {
-                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), radius);
-            }
-        });
-        setClipToOutline(true);
+        // No background: the opaque output covers the pane (avoids a full-pane overdraw per frame).
+        if (!fast) {
+            final float radius = Ui.dp(context, 14);
+            setOutlineProvider(new ViewOutlineProvider() {
+                @Override
+                public void getOutline(View view, Outline outline) {
+                    outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), radius);
+                }
+            });
+            setClipToOutline(true);
+            texture = new TextureView(context);
+            texture.setSurfaceTextureListener(this);
+            texture.setOpaque(true);
+            surfaceView = null;
+            addView(texture, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        } else {
+            texture = null;
+            surfaceView = new SurfaceView(context);
+            surfaceView.getHolder().addCallback(new SurfaceHolder.Callback() {
+                @Override
+                public void surfaceCreated(SurfaceHolder holder) {
+                    onOutputAvailable(holder.getSurface());
+                }
 
-        texture = new TextureView(context);
-        texture.setSurfaceTextureListener(this);
-        texture.setOpaque(true);
-        addView(texture, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+                @Override
+                public void surfaceChanged(SurfaceHolder holder, int format, int w, int h) {
+                    // w/h are the fixed buffer size here; view size changes come via onSizeChanged
+                }
+
+                @Override
+                public void surfaceDestroyed(SurfaceHolder holder) {
+                    onOutputDestroyed(true);
+                }
+            });
+            addView(surfaceView, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        }
 
         overlay = new LinearLayout(context);
         overlay.setOrientation(LinearLayout.VERTICAL);
@@ -218,6 +254,31 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
      */
     public void setDensityReference(int px) {
         densityRefPx = px;
+    }
+
+    /** Frame rate reported by Android Auto for the car screen (CarActivity.onFrameRateChange). */
+    public void setHostFrameRate(int fps) {
+        hostFps = fps;
+    }
+
+    /**
+     * Refresh rate requested for the virtual display. Rendering faster than the screen that
+     * finally shows the pane only burns power; rendering slower (the old fixed 30 Hz in the phone
+     * preview on a 120 Hz screen) looks laggy.
+     */
+    private int requestedFps(int perf) {
+        if (perf == Prefs.PERF_ECO) return 30;
+        if (perf == Prefs.PERF_MAX) return 0; // display default
+        int host = hostFps;
+        if (host <= 0) {
+            if (car) {
+                host = 30; // Android Auto's usual stream rate until it tells us otherwise
+            } else {
+                android.view.Display d = getDisplay();
+                host = d != null ? Math.round(d.getRefreshRate()) : 60;
+            }
+        }
+        return Math.max(24, Math.min(60, host));
     }
 
     // ------------------------------------------------------------------ lifecycle
@@ -350,12 +411,13 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
             return;
         }
         if (surface == null || displayId > 0 || creating) return;
-        int w = texture.getWidth(), h = texture.getHeight();
+        int w = getWidth(), h = getHeight();
         if (w < 2 || h < 2) return;
 
         sessionPerf = prefs.effectivePerfMode(getContext());
         if (sessionPerf != prefs.perfMode()) L.i("Pane " + slot + ": phone is hot, using the cool preset");
         computeSize(w, h, true);
+        applyBufferSize();
         creating = true;
         final int gen = generation;
         final Surface s = surface;
@@ -363,7 +425,7 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
         final int w0 = vdW, h0 = vdH, dpi0 = dpi;
         int opts = (prefs.imeOnCar() ? ISplitService.DISPLAY_OPT_IME_LOCAL : 0)
                 | (prefs.closeOnExit() ? ISplitService.DISPLAY_OPT_DESTROY_ON_RELEASE : 0)
-                | (sessionPerf != Prefs.PERF_MAX ? ISplitService.DISPLAY_OPT_FPS_30 : 0);
+                | (requestedFps(sessionPerf) << ISplitService.DISPLAY_OPT_FPS_SHIFT);
         final boolean hideCarMode = prefs.hideCarMode();
         showOverlay(t(R.string.pane_opening, label()), AppList.icon(getContext(), component), null, null, false);
         run(() -> {
@@ -428,6 +490,7 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
         displayId = id;
         L.i("Pane " + slot + ": display " + id + " " + vdW + "x" + vdH + "@" + dpi
                 + " (" + (vdW * 160 / dpi) + "x" + (vdH * 160 / dpi) + "dp) perf=" + sessionPerf
+                + " fps=" + requestedFps(sessionPerf) + (fast ? " fast" : " std")
                 + " (" + result + ")");
         if (surface == null || hidden) {
             // surface vanished meanwhile / pane hidden; keep the display running headless
@@ -568,7 +631,7 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
 
     private void commitResize() {
         if (released || resizing) return;
-        int w = texture.getWidth(), h = texture.getHeight();
+        int w = getWidth(), h = getHeight();
         if (w < 2 || h < 2) return;
         if (displayId <= 0) {
             ensureSession();
@@ -577,10 +640,10 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
         int oldW = vdW, oldH = vdH, oldDpi = dpi;
         computeSize(w, h, false);
         if (vdW == oldW && vdH == oldH && dpi == oldDpi) {
-            texture.setTransform(null);
+            if (texture != null) texture.setTransform(null);
             return;
         }
-        if (surfaceTexture != null) surfaceTexture.setDefaultBufferSize(vdW, vdH);
+        applyBufferSize();
         final int id = displayId, nw = vdW, nh = vdH, nd = dpi;
         final ISplitService svc = bridge.service();
         run(() -> {
@@ -590,20 +653,29 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
                 L.w("resizeDisplay: " + e);
             }
         });
-        pendingTransformReset = true;
-        framesSinceResize = 0;
-        main.removeCallbacks(resetTransform);
-        main.postDelayed(resetTransform, 400);
+        if (texture != null) {
+            pendingTransformReset = true;
+            framesSinceResize = 0;
+            main.removeCallbacks(resetTransform);
+            main.postDelayed(resetTransform, 400);
+        }
     }
 
     private void doResetTransform() {
         pendingTransformReset = false;
-        texture.setTransform(null);
+        if (texture != null) texture.setTransform(null);
+    }
+
+    /** Output buffer = virtual display size (TextureView: consumer size; SurfaceView: scaled by the system). */
+    private void applyBufferSize() {
+        if (vdW <= 0 || vdH <= 0) return;
+        if (surfaceTexture != null) surfaceTexture.setDefaultBufferSize(vdW, vdH);
+        if (surfaceView != null) surfaceView.getHolder().setFixedSize(vdW, vdH);
     }
 
     /** Scales the current frame into the view without distortion while the real resize is pending. */
     private void applyFitTransform(int w, int h) {
-        if (vdW <= 0 || vdH <= 0 || w <= 0 || h <= 0) return;
+        if (texture == null || vdW <= 0 || vdH <= 0 || w <= 0 || h <= 0) return;
         float s = Math.min((float) w / vdW, (float) h / vdH);
         float cw = vdW * s, ch = vdH * s;
         Matrix m = new Matrix();
@@ -632,10 +704,14 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
     @Override
     public void onSurfaceTextureAvailable(SurfaceTexture st, int w, int h) {
         surfaceTexture = st;
-        surface = new Surface(st);
+        onOutputAvailable(new Surface(st));
+    }
+
+    private void onOutputAvailable(Surface s) {
+        surface = s;
         if (displayId > 0) {
-            computeSize(w, h, false);
-            st.setDefaultBufferSize(vdW, vdH);
+            computeSize(getWidth(), getHeight(), false);
+            applyBufferSize();
             if (!hidden) setRemoteSurface(surface);
         } else {
             ensureSession();
@@ -644,6 +720,16 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
 
     @Override
     public void onSurfaceTextureSizeChanged(SurfaceTexture st, int w, int h) {
+        onOutputSizeChanged(w, h);
+    }
+
+    @Override
+    protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        super.onSizeChanged(w, h, oldw, oldh);
+        if (surfaceView != null && surface != null) onOutputSizeChanged(w, h); // TextureView reports its own
+    }
+
+    private void onOutputSizeChanged(int w, int h) {
         if (displayId <= 0) {
             ensureSession();
             return;
@@ -657,21 +743,32 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
 
     @Override
     public boolean onSurfaceTextureDestroyed(SurfaceTexture st) {
+        onOutputDestroyed(false);
+        return true;
+    }
+
+    /**
+     * @param synchronous SurfaceView: the system destroys the surface as soon as this returns, so
+     *                    detach it from the virtual display right now (a quick binder call).
+     */
+    private void onOutputDestroyed(boolean synchronous) {
         cancelGesture();
         final Surface old = surface;
+        final boolean ownSurface = surfaceView == null; // a SurfaceView's surface belongs to its holder
         surface = null;
         surfaceTexture = null;
         final int id = displayId;
         final ISplitService svc = bridge.service();
-        run(() -> {
+        Runnable detach = () -> {
             try {
                 // Keep the display (and the app state) alive without a surface.
                 if (id > 0 && svc != null) svc.setSurface(id, null);
             } catch (Exception ignored) {
             }
-            if (old != null) old.release();
-        });
-        return true;
+            if (ownSurface && old != null) old.release();
+        };
+        if (synchronous) detach.run();
+        else run(detach);
     }
 
     @Override
@@ -703,7 +800,7 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
         if (svc == null || displayId <= 0 || resizing || pendingTransformReset) return;
         // a gesture that started while input was blocked must not arrive half-way through
         if (!gestureActive && action != MotionEvent.ACTION_DOWN) return;
-        int w = texture.getWidth(), h = texture.getHeight();
+        int w = getWidth(), h = getHeight();
         if (w <= 0 || h <= 0 || vdW <= 0 || vdH <= 0) return;
         float sx = (float) vdW / w, sy = (float) vdH / h;
         int n = Math.min(ev.getPointerCount(), MAX_POINTERS);
@@ -792,11 +889,13 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
         if (hidden == hide) return;
         hidden = hide;
         if (hide) cancelGesture();
-        if (displayId <= 0) return;
+        // SurfaceView: becoming INVISIBLE / VISIBLE destroys / recreates its surface, and the
+        // holder callbacks detach / attach it.
+        if (displayId <= 0 || surfaceView != null) return;
         if (hide) {
             setRemoteSurface(null);
         } else if (surface != null && surfaceTexture != null) {
-            surfaceTexture.setDefaultBufferSize(vdW, vdH);
+            applyBufferSize();
             setRemoteSurface(surface);
         }
     }

@@ -103,6 +103,19 @@ public final class Prefs {
         sp.edit().putInt("perf_mode", Math.max(PERF_ECO, Math.min(PERF_MAX, m))).apply();
     }
 
+    /**
+     * Fast rendering: the virtual display draws into a SurfaceView that the system composites
+     * directly (no texture copy through our window): less GPU work, heat and latency. Default on
+     * for the phone preview; opt-in in the car until confirmed with Android Auto projection.
+     */
+    public boolean fastRender(boolean car) {
+        return sp.getBoolean(car ? "fast_render_car" : "fast_render_preview", !car);
+    }
+
+    public void setFastRender(boolean car, boolean v) {
+        sp.edit().putBoolean(car ? "fast_render_car" : "fast_render_preview", v).apply();
+    }
+
     /** Switch new sessions to the cool preset automatically while the phone reports thermal stress. */
     public boolean autoEco() {
         return sp.getBoolean("auto_eco", true);

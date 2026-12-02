@@ -56,7 +56,8 @@ public class SplitLayout extends FrameLayout implements DividerView.Callback, Pa
     private TextView panelStatus;
     private boolean released;
 
-    public SplitLayout(Context context) {
+    /** @param car true inside Android Auto, false for the phone preview */
+    public SplitLayout(Context context, boolean car) {
         super(context);
         prefs = new Prefs(context);
         navFirst = prefs.navOnLeft();
@@ -69,8 +70,8 @@ public class SplitLayout extends FrameLayout implements DividerView.Callback, Pa
 
         // Keeps the Shizuku bridge process alive only while a split screen exists.
         ShellBridge.get().acquire();
-        navPane = new PaneView(context, Prefs.SLOT_NAV, prefs);
-        mediaPane = new PaneView(context, Prefs.SLOT_MEDIA, prefs);
+        navPane = new PaneView(context, Prefs.SLOT_NAV, prefs, car);
+        mediaPane = new PaneView(context, Prefs.SLOT_MEDIA, prefs, car);
         navPane.setHost(this);
         mediaPane.setHost(this);
         lastTouched = mediaPane;
@@ -124,6 +125,12 @@ public class SplitLayout extends FrameLayout implements DividerView.Callback, Pa
         navPane.release();
         mediaPane.release();
         ShellBridge.get().release();
+    }
+
+    /** Android Auto told us the car stream's frame rate: new panes render at that rate. */
+    public void setHostFrameRate(int fps) {
+        navPane.setHostFrameRate(fps);
+        mediaPane.setHostFrameRate(fps);
     }
 
     /** @return true if consumed (closes overlays or sends BACK to the last touched pane). */

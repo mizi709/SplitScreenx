@@ -565,6 +565,8 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
         rg.setOnCheckedChangeListener((g, id) -> prefs.setPerfMode(id - 1000));
         c.addView(rg, topLp(2));
         c.addView(toggle(t(R.string.opt_auto_eco), prefs.autoEco(), prefs::setAutoEco), topLp(6));
+        c.addView(toggle(t(R.string.opt_fast_render_preview), prefs.fastRender(false), v -> prefs.setFastRender(false, v)), topLp(6));
+        c.addView(toggle(t(R.string.opt_fast_render_car), prefs.fastRender(true), v -> prefs.setFastRender(true, v)), topLp(6));
         c.addView(toggle(t(R.string.opt_nav_first), prefs.navOnLeft(), prefs::setNavOnLeft), topLp(6));
         c.addView(slider(t(R.string.opt_nav_width), 18, 82, Math.round(prefs.navFraction() * 100), "%",
                 v -> prefs.setNavFraction(v / 100f)), topLp(6));

@@ -215,6 +215,13 @@ Log daripada peranti sebenar (Xiaomi 24122RKC7G, Android 16) menunjukkan car mod
 * **Panel terlalu sempit:** log menunjukkan panel peta 377 px @ 235 dpi = 257 dp, di bawah syarat Android CDD (*smallest width* ≥ 320 dp untuk telefon). DPI kini dihadkan supaya setiap panel ≥ 320 dp (contoh: 377 px → 188 dpi = 320×600 dp). Bila panel disempitkan bawah 320 dp, densiti diturunkan sekali selepas seret tamat. Bila panel dilebarkan semula, densiti tidak dinaikkan, untuk elak app di-recreate berulang kali.
 * **Diagnostik:** log pelancaran kini merekod pengguna sasaran dan pengguna sebenar task di paparan (`user=999 -> OK:started:u999`), untuk membuktikan klon benar-benar dilancarkan. Saiz panel juga dilog dalam dp.
 
+### v1.5.3: lag & haba dalam pratonton
+
+| Punca | Pembetulan |
+|---|---|
+| Mod "Seimbang" mengehadkan paparan maya pada **30 Hz** tetap. Ia sesuai untuk stream AA, tetapi nampak tersekat dalam pratonton pada skrin telefon 120 Hz | Kadar bingkai **ikut skrin hos**. Pratonton: kadar skrin telefon, maksimum 60. Kereta: kadar yang dilaporkan Android Auto melalui `CarActivity.onFrameRateChange` (dilog), lalai 30. Kadar dihantar ke bridge (bit 8–15 opsyen, protokol 7) |
+| **TextureView**: setiap bingkai panel disalin sebagai tekstur ke dalam window app, kemudian dikomposit sekali lagi (kerja GPU berganda, +1 bingkai kependaman) | **Render pantas (SurfaceView)**: buffer paparan maya dikomposit terus oleh SurfaceFlinger (boleh guna overlay HWC) tanpa salinan. Lalai ON untuk pratonton. Untuk kereta, pilihan eksperimen (matikan jika panel hitam). Kekangan: bucu panel tidak bulat, dan semasa seret pembahagi bingkai diregang dan bukan *fit* |
+
 ## 8. Had yang diketahui (jujur)
 
 | Isu | Sebab | Mitigasi |
