@@ -58,6 +58,14 @@ public class SplitLayout extends FrameLayout implements DividerView.Callback, Pa
 
     /** @param car true inside Android Auto, false for the phone preview */
     public SplitLayout(Context context, boolean car) {
+        this(context, car, true);
+    }
+
+    /**
+     * @param allowFast false forces standard (TextureView) rendering, e.g. inside the car
+     *                  simulation, which scales the whole screen
+     */
+    public SplitLayout(Context context, boolean car, boolean allowFast) {
         super(context);
         prefs = new Prefs(context);
         navFirst = prefs.navOnLeft();
@@ -70,8 +78,8 @@ public class SplitLayout extends FrameLayout implements DividerView.Callback, Pa
 
         // Keeps the Shizuku bridge process alive only while a split screen exists.
         ShellBridge.get().acquire();
-        navPane = new PaneView(context, Prefs.SLOT_NAV, prefs, car);
-        mediaPane = new PaneView(context, Prefs.SLOT_MEDIA, prefs, car);
+        navPane = new PaneView(context, Prefs.SLOT_NAV, prefs, car, allowFast);
+        mediaPane = new PaneView(context, Prefs.SLOT_MEDIA, prefs, car, allowFast);
         navPane.setHost(this);
         mediaPane.setHost(this);
         lastTouched = mediaPane;

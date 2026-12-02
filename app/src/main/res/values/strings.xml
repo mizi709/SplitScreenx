@@ -6,6 +6,7 @@
     <string name="action_back_to_app">↩ Back to app</string>
     <string name="action_bridge_log">Bridge log</string>
     <string name="action_cancel">Cancel</string>
+    <string name="action_car_sim">🚗 Car simulation</string>
     <string name="action_change">Change</string>
     <string name="action_change_app">Change app</string>
     <string name="action_change_app_icon">⇄ Change app</string>
@@ -131,11 +132,18 @@
     <string name="side_left">Left</string>
     <string name="side_right">Right</string>
     <string name="side_top">Top</string>
+    <string name="sim_banner">Car simulation %1$s • 30 fps • no Android Auto connection: apps behave as if not in a car</string>
+    <string name="sim_fullhd">large Full HD</string>
+    <string name="sim_hd">most common</string>
+    <string name="sim_portrait">vertical (portrait) screen</string>
+    <string name="sim_small">small / older head unit</string>
+    <string name="sim_title">Simulate a car screen</string>
+    <string name="sim_wide">ultra-wide</string>
     <string name="status_ready">✓ Ready — bridge running (%1$s)</string>
     <string name="status_shizuku_missing">Shizuku is not installed.</string>
     <string name="store_prompt_body">This app was installed normally, so Android Auto hides it from \"Customize launcher\". Fix it now? Shizuku will reinstall it as the Play Store (same as KingInstaller). Afterwards, disconnect and reconnect Android Auto.</string>
     <string name="store_prompt_title">Android Auto cannot see this app yet</string>
-    <string name="test_hint">The preview runs the same split screen on the phone (any orientation). Drag the divider to resize, tap it for the menu.</string>
+    <string name="test_hint">The preview runs the same split screen on the phone (any orientation). Car simulation imitates a head unit (size, density, Android Auto rail, 30 fps) to check layout and performance; apps that detect Android Auto still need the car or the Desktop Head Unit (DHU). Drag the divider to resize, tap it for the menu.</string>
     <string name="test_pattern_text">SplitScreenX VIDEO TEST\nMoving colour bars = video / map layers work.\nPress Back to exit.</string>
     <string name="thermal_label">Phone temperature: %1$s</string>
     <string name="thermal_light">warm</string>

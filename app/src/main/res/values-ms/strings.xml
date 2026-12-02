@@ -6,6 +6,7 @@
     <string name="action_back_to_app">↩ App asal</string>
     <string name="action_bridge_log">Log bridge</string>
     <string name="action_cancel">Batal</string>
+    <string name="action_car_sim">🚗 Simulasi kereta</string>
     <string name="action_change">Tukar</string>
     <string name="action_change_app">Tukar app</string>
     <string name="action_change_app_icon">⇄ Tukar app</string>
@@ -130,11 +131,18 @@
     <string name="side_left">Kiri</string>
     <string name="side_right">Kanan</string>
     <string name="side_top">Atas</string>
+    <string name="sim_banner">Simulasi kereta %1$s • 30 fps • tiada sambungan Android Auto: app berkelakuan seperti bukan dalam kereta</string>
+    <string name="sim_fullhd">besar Full HD</string>
+    <string name="sim_hd">paling biasa</string>
+    <string name="sim_portrait">skrin menegak (potret)</string>
+    <string name="sim_small">head unit kecil / lama</string>
+    <string name="sim_title">Simulasi skrin kereta</string>
+    <string name="sim_wide">ultra-lebar</string>
     <string name="status_ready">✓ Sedia — bridge berjalan (%1$s)</string>
     <string name="status_shizuku_missing">Shizuku belum dipasang.</string>
     <string name="store_prompt_body">App ini dipasang cara biasa, jadi Android Auto menyembunyikannya daripada \"Customize launcher\". Betulkan sekarang? Shizuku akan memasangnya semula sebagai Play Store (sama seperti KingInstaller). Selepas itu, putuskan &amp; sambung semula Android Auto.</string>
     <string name="store_prompt_title">Android Auto belum boleh nampak app ini</string>
-    <string name="test_hint">Pratonton menjalankan skrin terbahagi yang sama di telefon (sebarang orientasi). Seret pembahagi untuk ubah saiz, ketik pembahagi untuk menu.</string>
+    <string name="test_hint">Pratonton menjalankan skrin terbahagi yang sama di telefon (sebarang orientasi). Simulasi kereta meniru head unit (saiz, densiti, rel Android Auto, 30 fps) untuk semak susun atur dan prestasi; app yang mengesan Android Auto masih perlu diuji di kereta atau Desktop Head Unit (DHU). Seret pembahagi untuk ubah saiz, ketik pembahagi untuk menu.</string>
     <string name="test_pattern_text">UJIAN VIDEO SplitScreenX\nJalur warna BERGERAK = lapisan video/peta OK.\nTekan Back untuk keluar.</string>
     <string name="thermal_label">Suhu telefon: %1$s</string>
     <string name="thermal_light">suam</string>

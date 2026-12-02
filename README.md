@@ -222,6 +222,22 @@ Log daripada peranti sebenar (Xiaomi 24122RKC7G, Android 16) menunjukkan car mod
 | Mod "Seimbang" mengehadkan paparan maya pada **30 Hz** tetap. Ia sesuai untuk stream AA, tetapi nampak tersekat dalam pratonton pada skrin telefon 120 Hz | Kadar bingkai **ikut skrin hos**. Pratonton: kadar skrin telefon, maksimum 60. Kereta: kadar yang dilaporkan Android Auto melalui `CarActivity.onFrameRateChange` (dilog), lalai 30. Kadar dihantar ke bridge (bit 8–15 opsyen, protokol 7) |
 | **TextureView**: setiap bingkai panel disalin sebagai tekstur ke dalam window app, kemudian dikomposit sekali lagi (kerja GPU berganda, +1 bingkai kependaman) | **Render pantas (SurfaceView)**: buffer paparan maya dikomposit terus oleh SurfaceFlinger (boleh guna overlay HWC) tanpa salinan. Lalai ON untuk pratonton. Untuk kereta, pilihan eksperimen (matikan jika panel hitam). Kekangan: bucu panel tidak bulat, dan semasa seret pembahagi bingkai diregang dan bukan *fit* |
 
+### v1.6.0: Simulasi kereta dalam telefon
+
+Kad "4. Uji tanpa kereta" → **🚗 Simulasi kereta** → pilih profil skrin:
+
+| Profil | Contoh |
+|---|---|
+| 800×480 @160dpi | head unit kecil / lama |
+| 1280×720 @240dpi | paling biasa (hampir sama dengan kereta penguji) |
+| 1920×720 @240dpi | ultra-lebar |
+| 1920×1080 @320dpi | Full HD besar |
+| 720×1280 @240dpi | skrin menegak |
+
+* `CarSimLayout`: susun atur dibentang pada **piksel dan densiti kereta** (konteks konfigurasi `densityDpi`), dengan **rel Android Auto** di kanan (atau di bawah untuk potret). Keseluruhan "skrin kereta" diskala dan dipusatkan pada telefon. Penskalaan view turut memetakan sentuhan kembali ke piksel kereta.
+* Panel guna laluan kereta (`car=true`): **30 fps** seperti stream AA, dan render standard (TextureView), kerana penskalaan view pada SurfaceView tidak boleh dipercayai pada semua versi.
+* **Had:** sambungan Android Auto tidak disimulasikan. App yang mengesan AA (mod companion Waze, YT Auto) berkelakuan seperti tiada kereta. Untuk itu, gunakan kereta atau **Desktop Head Unit (DHU)**.
+
 ## 8. Had yang diketahui (jujur)
 
 | Isu | Sebab | Mitigasi |

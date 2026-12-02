@@ -31,6 +31,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import com.splitscreenx.auto.bridge.ISplitService;
+import com.splitscreenx.auto.sim.CarProfile;
 import com.splitscreenx.auto.bridge.ShellBridge;
 import com.splitscreenx.auto.ui.Ui;
 
@@ -639,6 +640,7 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
         LinearLayout row = buttonRow();
         row.addView(Ui.accentButton(this, t(R.string.action_preview),
                 v -> startActivity(new Intent(this, PreviewActivity.class))));
+        row.addView(Ui.accentButton(this, t(R.string.action_car_sim), v -> pickCarSimulation()));
         row.addView(Ui.button(this, t(R.string.action_test_bridge), v -> testBridge()));
         row.addView(Ui.button(this, t(R.string.action_restart_bridge), v -> {
             ShellBridge.get().shutdown();
@@ -646,6 +648,24 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
         }));
         c.addView(wrapScroll(row), topLp(10));
         return c;
+    }
+
+    /** Preview imitating a car screen (size, density, AA rail, 30 fps); remembers the last choice. */
+    private void pickCarSimulation() {
+        CarProfile[] all = CarProfile.ALL;
+        String[] labels = new String[all.length];
+        for (int i = 0; i < all.length; i++) labels[i] = all[i].label(this);
+        int last = prefs.simProfile();
+        new AlertDialog.Builder(this)
+                .setTitle(t(R.string.sim_title))
+                .setSingleChoiceItems(labels, last, (d, which) -> {
+                    d.dismiss();
+                    prefs.setSimProfile(which);
+                    startActivity(new Intent(this, PreviewActivity.class)
+                            .putExtra(PreviewActivity.EXTRA_SIM_PROFILE, which));
+                })
+                .setNegativeButton(t(R.string.action_cancel), null)
+                .show();
     }
 
     private void testBridge() {

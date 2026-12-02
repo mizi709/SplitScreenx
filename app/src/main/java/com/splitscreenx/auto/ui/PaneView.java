@@ -128,12 +128,12 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
     private final Runnable resetTransform = this::doResetTransform;
     private final Runnable poll = this::poll;
 
-    public PaneView(Context context, int slot, Prefs prefs, boolean car) {
+    public PaneView(Context context, int slot, Prefs prefs, boolean car, boolean allowFast) {
         super(context);
         this.slot = slot;
         this.prefs = prefs;
         this.car = car;
-        this.fast = prefs.fastRender(car);
+        this.fast = allowFast && prefs.fastRender(car);
         io = Executors.newSingleThreadExecutor(r -> {
             Thread t = new Thread(r, "splitx-pane-" + slot);
             t.setDaemon(true);

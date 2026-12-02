@@ -1,16 +1,25 @@
 package com.splitscreenx.auto;
 
 import android.app.Activity;
+import android.content.pm.ActivityInfo;
 import android.os.Bundle;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
 
+import com.splitscreenx.auto.sim.CarProfile;
+import com.splitscreenx.auto.sim.CarSimLayout;
 import com.splitscreenx.auto.ui.SplitLayout;
 
-/** Runs the exact same split view on the phone screen, to test without a car. */
+/**
+ * Runs the exact same split view on the phone screen, to test without a car. With
+ * {@link #EXTRA_SIM_PROFILE} it imitates a car screen ({@link CarSimLayout}): car pixels, car
+ * density, Android Auto-like rail and the 30 fps stream rate, scaled to fit the phone.
+ */
 public class PreviewActivity extends Activity {
+    public static final String EXTRA_SIM_PROFILE = "sim_profile";
+
     private SplitLayout layout;
 
     @Override
@@ -22,8 +31,18 @@ public class PreviewActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        layout = new SplitLayout(this, false);
-        setContentView(layout);
+        CarProfile profile = CarProfile.get(getIntent().getIntExtra(EXTRA_SIM_PROFILE, -1));
+        if (profile != null) {
+            setRequestedOrientation(profile.portrait() ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                    : ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+            CarSimLayout sim = new CarSimLayout(this, CarSimLayout.carContext(this, profile), profile);
+            layout = sim.split();
+            setContentView(sim);
+            L.i("Car simulation " + profile.size());
+        } else {
+            layout = new SplitLayout(this, false);
+            setContentView(layout);
+        }
     }
 
     @Override

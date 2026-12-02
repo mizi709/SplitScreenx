@@ -227,6 +227,15 @@ public final class Prefs {
         sp.edit().putLong("pending_install_at", t).apply();
     }
 
+    /** Last car simulation profile chosen (index into CarProfile.ALL). */
+    public int simProfile() {
+        return sp.getInt("sim_profile", 1);
+    }
+
+    public void setSimProfile(int i) {
+        sp.edit().putInt("sim_profile", i).apply();
+    }
+
     public boolean flag(String key) {
         return sp.getBoolean(key, false);
     }
