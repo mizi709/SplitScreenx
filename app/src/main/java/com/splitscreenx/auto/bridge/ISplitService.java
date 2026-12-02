@@ -18,7 +18,7 @@ import android.view.Surface;
 public interface ISplitService extends IInterface {
 
     String DESCRIPTOR = "com.splitscreenx.auto.bridge.ISplitService";
-    int PROTOCOL_VERSION = 4;
+    int PROTOCOL_VERSION = 5;
 
     /** Shizuku sends this code when the user service must exit. */
     int TX_DESTROY = 16777115;
@@ -37,6 +37,7 @@ public interface ISplitService extends IInterface {
     int TX_REINSTALL_AS_STORE = IBinder.FIRST_CALL_TRANSACTION + 11;
     int TX_CAR_MODE = IBinder.FIRST_CALL_TRANSACTION + 12;
     int TX_INSTALL_APK = IBinder.FIRST_CALL_TRANSACTION + 13;
+    int TX_LIST_OTHER_USER_APPS = IBinder.FIRST_CALL_TRANSACTION + 14;
 
     // carMode ops
     int CAR_MODE_QUERY = 0;
@@ -99,6 +100,13 @@ public interface ISplitService extends IInterface {
      * keep Android Auto visibility without KingInstaller.
      */
     String installApk(android.os.ParcelFileDescriptor apk, long size) throws RemoteException;
+
+    /**
+     * Launcher activities of every other user / profile on the phone (Xiaomi Dual apps,
+     * work profiles such as Shelter or Island).
+     * @return one line per app: "userId\tuserName\tcomponent"
+     */
+    String listOtherUserApps(int callerUserId) throws RemoteException;
 
     abstract class Stub extends Binder implements ISplitService {
 
@@ -228,6 +236,13 @@ public interface ISplitService extends IInterface {
                     String pkg = data.readString();
                     String path = data.readString();
                     String r = reinstallAsStore(pkg, path);
+                    reply.writeNoException();
+                    reply.writeString(r);
+                    return true;
+                }
+                case TX_LIST_OTHER_USER_APPS: {
+                    data.enforceInterface(DESCRIPTOR);
+                    String r = listOtherUserApps(data.readInt());
                     reply.writeNoException();
                     reply.writeString(r);
                     return true;
@@ -420,6 +435,21 @@ public interface ISplitService extends IInterface {
                 remote.transact(TX_INJECT_MOTION, d, null, IBinder.FLAG_ONEWAY);
             } finally {
                 d.recycle();
+            }
+        }
+
+        @Override
+        public String listOtherUserApps(int callerUserId) throws RemoteException {
+            Parcel d = Parcel.obtain(), r = Parcel.obtain();
+            try {
+                d.writeInterfaceToken(DESCRIPTOR);
+                d.writeInt(callerUserId);
+                remote.transact(TX_LIST_OTHER_USER_APPS, d, r, 0);
+                r.readException();
+                return r.readString();
+            } finally {
+                d.recycle();
+                r.recycle();
             }
         }
 

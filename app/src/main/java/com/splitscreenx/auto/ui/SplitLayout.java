@@ -362,7 +362,7 @@ public class SplitLayout extends FrameLayout implements DividerView.Callback, Pa
             closeOverlay();
         }));
         boolean hide = prefs.hideCarMode();
-        layoutRow.addView(Ui.button(c, hide ? "Car mode: DISEMBUNYI ✓" : "Car mode: BIASA", v -> {
+        layoutRow.addView(Ui.button(c, hide ? "Car mode: MATI ✓" : "Car mode: BIASA", v -> {
             prefs.setHideCarMode(!hide);
             toggleCarMode(!hide);
             closeOverlay();
@@ -507,17 +507,18 @@ public class SplitLayout extends FrameLayout implements DividerView.Callback, Pa
         row.setPadding(Ui.dp(c, 8), Ui.dp(c, 4), Ui.dp(c, 8), Ui.dp(c, 4));
         row.setClickable(true);
         row.setFocusable(true);
-        boolean current = e.component.equals(pane.component());
-        boolean taken = e.pkg.equals(otherPkg);
+        PaneView otherPane = pane == navPane ? mediaPane : navPane;
+        boolean current = e.component.equals(pane.component()) && e.user == pane.targetUser();
+        boolean taken = e.pkg.equals(otherPkg) && e.user == otherPane.targetUser();
         row.setBackground(new android.graphics.drawable.RippleDrawable(
                 android.content.res.ColorStateList.valueOf(0x40FFFFFF),
                 Ui.rounded(current ? 0xFF1B3A5C : Color.TRANSPARENT, Ui.dp(c, 10), 0, 0), null));
         ImageView icon = new ImageView(c);
         icon.setImageDrawable(e.icon);
         row.addView(icon, new LinearLayout.LayoutParams(Ui.dp(c, 40), Ui.dp(c, 40)));
-        String suffix = e.rank != Integer.MAX_VALUE ? "  ★" : "";
+        String suffix = e.rank < Integer.MAX_VALUE - 1 ? "  ★" : "";
         if (taken) suffix += "  (di panel lain)";
-        TextView label = Ui.text(c, e.label + suffix, 16, taken ? Ui.TEXT_DIM : Ui.TEXT);
+        TextView label = Ui.text(c, e.displayLabel() + suffix, 16, taken ? Ui.TEXT_DIM : Ui.TEXT);
         label.setSingleLine(true);
         label.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
@@ -529,8 +530,8 @@ public class SplitLayout extends FrameLayout implements DividerView.Callback, Pa
                 return;
             }
             closeOverlay();
-            prefs.setComponent(pane.slot, e.component);
-            pane.setComponent(e.component);
+            prefs.setTarget(pane.slot, e.component, e.user);
+            pane.setTarget(e.component, e.user);
         });
         return row;
     }

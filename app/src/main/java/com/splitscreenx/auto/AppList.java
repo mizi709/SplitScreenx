@@ -34,13 +34,26 @@ public final class AppList {
         public final String pkg;
         public final Drawable icon;
         public final int rank;
+        /** Android user of the app: -1 = this user, else a Dual apps / work profile clone. */
+        public final int user;
+        public final String userName;
 
         Entry(String label, String component, String pkg, Drawable icon, int rank) {
+            this(label, component, pkg, icon, rank, -1, null);
+        }
+
+        Entry(String label, String component, String pkg, Drawable icon, int rank, int user, String userName) {
             this.label = label;
             this.component = component;
             this.pkg = pkg;
             this.icon = icon;
             this.rank = rank;
+            this.user = user;
+            this.userName = userName;
+        }
+
+        public String displayLabel() {
+            return user >= 0 ? label + "  [" + profileName(userName, user) + "]" : label;
         }
     }
 
@@ -60,11 +73,42 @@ public final class AppList {
             String label = String.valueOf(ri.loadLabel(pm));
             String comp = new ComponentName(pkg, ri.activityInfo.name).flattenToShortString();
             int idx = preferred.indexOf(pkg);
-            out.add(new Entry(label, comp, pkg, ri.loadIcon(pm), idx >= 0 ? idx : Integer.MAX_VALUE));
+            out.add(new Entry(label, comp, pkg, ri.loadIcon(pm), idx >= 0 ? idx * 2 + 1 : Integer.MAX_VALUE));
+        }
+        // Clones in Dual apps / work profiles (listed by the Shizuku bridge). A clone cannot see the
+        // Android Auto connection of the main user, so Waze & co. keep their normal phone UI there.
+        com.splitscreenx.auto.bridge.ISplitService svc = com.splitscreenx.auto.bridge.ShellBridge.get().service();
+        if (svc != null) {
+            try {
+                String list = svc.listOtherUserApps(android.os.Process.myUid() / 100000);
+                for (String line : list.split("\n")) {
+                    String[] f = line.split("\t");
+                    if (f.length < 3) continue;
+                    int user;
+                    try {
+                        user = Integer.parseInt(f[0]);
+                    } catch (NumberFormatException e) {
+                        continue;
+                    }
+                    ComponentName cn = ComponentName.unflattenFromString(f[2]);
+                    if (cn == null || cn.getPackageName().equals(c.getPackageName())) continue;
+                    int idx = preferred.indexOf(cn.getPackageName());
+                    out.add(new Entry(label(c, f[2]).replace(" (tidak dipasang)", ""), cn.flattenToShortString(),
+                            cn.getPackageName(), icon(c, f[2]), idx >= 0 ? idx * 2 : Integer.MAX_VALUE - 1, user, f[1]));
+                }
+            } catch (Exception e) {
+                com.splitscreenx.auto.L.w("listOtherUserApps: " + e);
+            }
         }
         Collator col = Collator.getInstance();
         Collections.sort(out, (a, b) -> a.rank != b.rank ? Integer.compare(a.rank, b.rank) : col.compare(a.label, b.label));
         return out;
+    }
+
+    public static String profileName(String userName, int user) {
+        String n = userName == null ? "" : userName.trim();
+        if (user == 999 || n.toLowerCase(java.util.Locale.ROOT).contains("xspace")) return "Dual apps";
+        return (n.isEmpty() ? "Profil" : n) + " #" + user;
     }
 
     public static String defaultComponent(Context c, int slot) {

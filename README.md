@@ -157,6 +157,19 @@ Secara lokal (Android SDK + JDK 17):
 
 **Kenapa app tidak boleh berjalan tanpa Shizuku langsung:** Android hanya membenarkan app biasa mencipta paparan maya *untrusted*. Di situ, app lain tidak boleh dilancarkan (`isCallerAllowedToLaunchOnDisplay` memerlukan `INTERNAL_SYSTEM_WINDOW` atau `FLAG_ALLOW_EMBEDDED`), dan suntikan sentuhan ke app lain memerlukan `INJECT_EVENTS`. Sebab itulah CarView dan AACast memerlukan root. Shizuku perlu **berjalan semasa digunakan sahaja**. Proses pelayan Shizuku sendiri hampir tidak menggunakan CPU.
 
+### v1.4.0: punca sebenar Waze tanpa peta / YT Auto tanpa video
+
+Log daripada peranti sebenar (Xiaomi 24122RKC7G, Android 16) menunjukkan car mode **tidak** aktif semasa Android Auto bersambung. Ciri v1.2.0 tidak pernah dicetuskan, jadi hipotesis car mode adalah salah. Punca sebenar:
+* Sejak akhir 2025, app Waze di telefon dan sesi Waze dalam Android Auto dipautkan. Bila AA bersambung, UI telefon menjadi "companion" (arahan + Next turns/Reports ahead + ETA) dan peta dilukis dalam sesi AA Waze.
+* YT Auto (`dev.begati.youtubeauto`) juga app Android Auto. UI telefonnya ialah pengawal, dan video dipaparkan dalam skrin AA miliknya.
+* Kedua-dua app mengesan sambungan melalui Android Auto (`androidx.car.app.connection`), dan ini **tidak boleh dipintas** tanpa root dalam pengguna yang sama.
+
+**Penyelesaian: klon app dalam profil lain.** Provider Android Auto hanya wujud dalam pengguna utama, jadi klon dalam **Xiaomi Dual apps** (pengguna 999) atau **profil kerja** (Shelter/Island) tidak nampak AA dan kekal dalam mod telefon biasa.
+* Bridge menyenaraikan app semua pengguna/profil (`pm list users` + `cmd package query-activities --user N`).
+* Pemilih app memaparkan klon bertanda `[Dual apps]` / `[Profil #N]`. Klon disenaraikan dahulu untuk app peta/media yang disyorkan.
+* Pelancaran guna `am start --user N --display D`. Carian task sedia ada kini menyemak `userId`, supaya Waze utama (mod companion) tidak tersalah dipindahkan ke panel.
+* Crash proses bridge disimpan ke `/data/local/tmp` dan dilaporkan dalam Log bridge pada permulaan seterusnya.
+
 ## 8. Had yang diketahui (jujur)
 
 | Isu | Sebab | Mitigasi |

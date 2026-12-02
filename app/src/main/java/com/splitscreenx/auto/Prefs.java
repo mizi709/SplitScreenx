@@ -28,7 +28,16 @@ public final class Prefs {
     }
 
     public void setComponent(int slot, String flattened) {
-        sp.edit().putString("comp_" + slot, flattened).apply();
+        setTarget(slot, flattened, -1);
+    }
+
+    /** @param user Android user id of the app (Dual apps / work profile clone), -1 = this user. */
+    public void setTarget(int slot, String flattened, int user) {
+        sp.edit().putString("comp_" + slot, flattened).putInt("user_" + slot, user).apply();
+    }
+
+    public int user(int slot) {
+        return sp.getInt("user_" + slot, -1);
     }
 
     /** Navigation pane on the left (true, like the reference screenshot) or right. */

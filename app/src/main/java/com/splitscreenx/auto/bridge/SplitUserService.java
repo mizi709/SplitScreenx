@@ -73,6 +73,7 @@ public class SplitUserService extends ISplitService.Stub {
     private static final Pattern PACKAGE = Pattern.compile("[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+");
 
     private static final ArrayDeque<String> LOG = new ArrayDeque<>();
+    private static final String CRASH_FILE = "/data/local/tmp/splitx-bridge-crash.txt";
     private static final SimpleDateFormat TIME = new SimpleDateFormat("HH:mm:ss", Locale.US);
 
     private static final class Entry {
@@ -111,6 +112,23 @@ public class SplitUserService extends ISplitService.Stub {
             if (Build.VERSION.SDK_INT >= 28) HiddenApiBypass.addHiddenApiExemptions("");
         } catch (Throwable t) {
             log("W", "HiddenApiBypass: " + t);
+        }
+        final Thread.UncaughtExceptionHandler prev = Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler((th, ex) -> {
+            try (java.io.FileWriter w = new java.io.FileWriter(CRASH_FILE, false)) {
+                w.write(TIME.format(new Date()) + " thread=" + th.getName() + "\n" + Log.getStackTraceString(ex));
+            } catch (Throwable ignored) {
+            }
+            if (prev != null) prev.uncaughtException(th, ex);
+        });
+        try {
+            java.io.File f = new java.io.File(CRASH_FILE);
+            if (f.exists()) {
+                byte[] b = java.nio.file.Files.readAllBytes(f.toPath());
+                log("W", "previous bridge crash: " + new String(b, StandardCharsets.UTF_8));
+                f.delete();
+            }
+        } catch (Throwable ignored) {
         }
         log("I", "started uid=" + Process.myUid() + " sdk=" + Build.VERSION.SDK_INT + " ctx=" + (context != null)
                 + " " + Build.MANUFACTURER + " " + Build.MODEL);
@@ -408,9 +426,10 @@ public class SplitUserService extends ISplitService.Stub {
         boolean force = (options & LAUNCH_OPT_FORCE_STOP) != 0 && !own;
         boolean autoForce = (options & LAUNCH_OPT_AUTO_FORCE) != 0 && !force && !own;
 
+        final int uid = Math.max(0, userId);
         if (force) {
             exec("/system/bin/am", "force-stop", "--user", user, pkg);
-        } else if (move && moveExistingTask(pkg, displayId) && waitForTop(displayId, pkg, 2500)) {
+        } else if (move && moveExistingTask(pkg, displayId, uid) && waitForTop(displayId, pkg, 2500)) {
             return "OK:moved";
         }
 
@@ -424,8 +443,8 @@ public class SplitUserService extends ISplitService.Stub {
 
         // Not on our display. Only treat it as "stuck elsewhere" if a task of the app really
         // lives on another display — a merely slow start must never be force-stopped.
-        boolean elsewhere = taskElsewhere(pkg, displayId) >= 0 || out.contains("brought to the front");
-        if (elsewhere && move && moveExistingTask(pkg, displayId) && waitForTop(displayId, pkg, 2500)) {
+        boolean elsewhere = taskElsewhere(pkg, displayId, uid) >= 0 || out.contains("brought to the front");
+        if (elsewhere && move && moveExistingTask(pkg, displayId, uid) && waitForTop(displayId, pkg, 2500)) {
             return "OK:moved";
         }
         if (elsewhere && autoForce) {
@@ -437,7 +456,7 @@ public class SplitUserService extends ISplitService.Stub {
         String top = topPackage(displayId);
         if ("?".equals(top)) return "OK:unverified";
         if (!top.isEmpty()) return "OK:started:" + top; // e.g. a trampoline / login activity of another package
-        if (taskElsewhere(pkg, displayId) >= 0) return "WARN:" + pkg + " terbuka di skrin telefon, bukan di panel";
+        if (taskElsewhere(pkg, displayId, uid) >= 0) return "WARN:" + pkg + " terbuka di skrin telefon, bukan di panel";
         return "WARN:" + pkg + " lambat dibuka / tidak muncul";
     }
 
@@ -478,13 +497,16 @@ public class SplitUserService extends ISplitService.Stub {
     }
 
     /** @return root task id of {@code pkg} on a display that is neither ours nor another managed one, or -1. */
-    private int taskElsewhere(String pkg, int targetDisplay) {
+    private int taskElsewhere(String pkg, int targetDisplay, int userId) {
         try {
             List<Integer> managed = displayIds();
             for (Object info : rootTasks()) {
                 int d = intField(info, "displayId", -1);
                 if (d == targetDisplay || managed.contains(d)) continue;
                 if (!taskBelongsTo(info, pkg)) continue;
+                // a clone in Dual apps / work profile has the same package name: match the user too
+                int taskUser = intField(info, "userId", -1);
+                if (taskUser >= 0 && taskUser != userId) continue;
                 int id = intField(info, "taskId", -1);
                 if (id < 0) id = intField(info, "stackId", -1);
                 if (id >= 0) return id;
@@ -494,8 +516,8 @@ public class SplitUserService extends ISplitService.Stub {
         return -1;
     }
 
-    private boolean moveExistingTask(String pkg, int targetDisplay) {
-        int id = taskElsewhere(pkg, targetDisplay);
+    private boolean moveExistingTask(String pkg, int targetDisplay, int userId) {
+        int id = taskElsewhere(pkg, targetDisplay, userId);
         if (id < 0) return false;
         try {
             Object atm = atm();
@@ -559,6 +581,38 @@ public class SplitUserService extends ISplitService.Stub {
         return r instanceof List ? (List<?>) r : new ArrayList<>();
     }
 
+    // ---------------------------------------------------------------- other users / profiles
+
+    private static final Pattern USER_INFO = Pattern.compile("UserInfo\\{(\\d+):([^:}]*)");
+    private static final Pattern COMPONENT_LINE = Pattern.compile("^\\s*([A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)+/[A-Za-z0-9_.$]+)\\s*$");
+
+    @Override
+    public String listOtherUserApps(int callerUserId) {
+        StringBuilder sb = new StringBuilder();
+        java.util.regex.Matcher um = USER_INFO.matcher(exec("/system/bin/pm", "list", "users"));
+        while (um.find()) {
+            int id = Integer.parseInt(um.group(1));
+            if (id == callerUserId) continue;
+            String name = um.group(2).trim().replace('\t', ' ');
+            String out = exec("/system/bin/cmd", "package", "query-activities", "--brief", "--user", String.valueOf(id),
+                    "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER");
+            if (out.toLowerCase(Locale.ROOT).contains("unknown option")) {
+                out = exec("/system/bin/cmd", "package", "query-activities", "--user", String.valueOf(id),
+                        "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER");
+            }
+            int count = 0;
+            for (String line : out.split("\n")) {
+                java.util.regex.Matcher cm = COMPONENT_LINE.matcher(line);
+                if (cm.find()) {
+                    sb.append(id).append('\t').append(name).append('\t').append(cm.group(1)).append('\n');
+                    count++;
+                }
+            }
+            log("I", "user " + id + " (" + name + "): " + count + " launcher apps");
+        }
+        return sb.toString();
+    }
+
     // ---------------------------------------------------------------- car mode
 
     @Override
@@ -572,7 +626,7 @@ public class SplitUserService extends ISplitService.Stub {
         }
         Boolean on = carModeEnabled();
         String r = "carMode=" + (on == null ? "?" : on) + (out.isEmpty() ? "" : " (" + out.replace('\n', ' ') + ")");
-        if (op != CAR_MODE_QUERY) log("I", "carMode op=" + op + " -> " + r);
+        log("I", "carMode op=" + op + " -> " + r);
         return r;
     }
 

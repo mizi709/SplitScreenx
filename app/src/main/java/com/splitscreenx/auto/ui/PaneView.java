@@ -75,6 +75,8 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
     private int displayId = -1;
     private int vdW, vdH, dpi;
     private String component;
+    /** Android user of the target app (-1 = ours). Clones in Dual apps / work profile use theirs. */
+    private int targetUser = -1;
     private boolean creating;
     private boolean launching;
     private long launchedAt;
@@ -149,6 +151,7 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
 
         addView(overlay, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
         component = prefs.component(slot);
+        targetUser = prefs.user(slot);
         showOverlay("Memulakan…", null, null, null, null);
     }
 
@@ -161,7 +164,13 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
     }
 
     public String label() {
-        return AppList.label(getContext(), component);
+        String l = AppList.label(getContext(), component);
+        if (targetUser >= 0) l = l.replace(" (tidak dipasang)", "") + " [" + AppList.profileName(null, targetUser) + "]";
+        return l;
+    }
+
+    public int targetUser() {
+        return targetUser;
     }
 
     public boolean hasDisplay() {
@@ -226,7 +235,12 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
     // ------------------------------------------------------------------ app selection
 
     public void setComponent(String comp) {
+        setTarget(comp, -1);
+    }
+
+    public void setTarget(String comp, int user) {
         component = comp;
+        targetUser = user;
         closedOverlay = false;
         if (displayId > 0) launchCurrent(false);
         else ensureSession();
@@ -240,7 +254,7 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
     /** Back to the app saved for this pane (after a test). */
     public void restoreSavedApp() {
         String saved = prefs.component(slot);
-        if (saved != null && !saved.equals(component)) setComponent(saved);
+        if (saved != null) setTarget(saved, prefs.user(slot));
     }
 
     public void relaunch(boolean forceStop) {
@@ -267,7 +281,7 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
             showBridgeState(st);
             return;
         }
-        if (component == null || !AppList.isInstalled(getContext(), component)) {
+        if (component == null || (targetUser < 0 && !AppList.isInstalled(getContext(), component))) {
             showOverlay(component == null ? "Belum ada app untuk panel ini." : label() + "\ntidak dipasang.",
                     null, "Pilih app", () -> {
                         if (host != null) host.onPaneRequestPicker(this);
@@ -372,7 +386,7 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
         final int id = displayId;
         final String comp = component;
         final ISplitService svc = bridge.service();
-        final int user = Process.myUid() / 100000;
+        final int user = targetUser >= 0 ? targetUser : Process.myUid() / 100000;
         boolean own = comp.startsWith(getContext().getPackageName() + "/");
         int opts = own ? 0 : (prefs.moveExisting() ? ISplitService.LAUNCH_OPT_MOVE_EXISTING : 0)
                 | (forceStop ? ISplitService.LAUNCH_OPT_FORCE_STOP : 0)

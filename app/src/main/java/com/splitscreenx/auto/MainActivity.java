@@ -359,7 +359,9 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
         LinearLayout texts = new LinearLayout(this);
         texts.setOrientation(LinearLayout.VERTICAL);
         texts.addView(Ui.text(this, title, 12, Ui.TEXT_DIM));
-        TextView name = Ui.title(this, AppList.label(this, comp), 16);
+        int user = prefs.user(slot);
+        TextView name = Ui.title(this, AppList.label(this, comp)
+                + (user >= 0 ? "  [" + AppList.profileName(null, user) + "]" : ""), 16);
         name.setSingleLine(true);
         name.setEllipsize(TextUtils.TruncateAt.END);
         texts.addView(name);
@@ -387,7 +389,7 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
                         ImageView i = new ImageView(ctx);
                         i.setImageDrawable(e.icon);
                         r.addView(i, new LinearLayout.LayoutParams(Ui.dp(ctx, 36), Ui.dp(ctx, 36)));
-                        TextView t = Ui.text(ctx, e.label + (e.rank != Integer.MAX_VALUE ? "  ★" : ""), 16, Ui.TEXT);
+                        TextView t = Ui.text(ctx, e.displayLabel() + (e.rank < Integer.MAX_VALUE - 1 ? "  ★" : ""), 16, Ui.TEXT);
                         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
                         lp.leftMargin = Ui.dp(ctx, 14);
                         r.addView(t, lp);
@@ -398,12 +400,13 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
                         .setTitle(slot == Prefs.SLOT_NAV ? "Pilih app peta" : "Pilih app media")
                         .setAdapter(ad, (d, which) -> {
                             AppList.Entry e = apps.get(which);
-                            String other = prefs.component(slot == Prefs.SLOT_NAV ? Prefs.SLOT_MEDIA : Prefs.SLOT_NAV);
-                            if (other != null && other.startsWith(e.pkg + "/")) {
+                            int os = slot == Prefs.SLOT_NAV ? Prefs.SLOT_MEDIA : Prefs.SLOT_NAV;
+                            String other = prefs.component(os);
+                            if (other != null && other.startsWith(e.pkg + "/") && prefs.user(os) == e.user) {
                                 Toast.makeText(this, "App ini sudah digunakan di panel lain.", Toast.LENGTH_LONG).show();
                                 return;
                             }
-                            prefs.setComponent(slot, e.component);
+                            prefs.setTarget(slot, e.component, e.user);
                             refreshApps();
                         })
                         .setNegativeButton("Batal", null)
@@ -442,7 +445,7 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
                 v -> prefs.setDensity(Prefs.SLOT_MEDIA, v / 100f)), topLp(6));
         c.addView(slider("Resolusi render (rendah = lebih lancar)", 50, 150, Math.round(prefs.resolution() * 100), "%",
                 v -> prefs.setResolution(v / 100f)), topLp(6));
-        c.addView(toggle("Sembunyikan car mode daripada app dalam panel (Waze tunjuk peta, YT Auto tunjuk video)",
+        c.addView(toggle("Matikan car mode jika aktif (sesetengah app guna car mode untuk kesan Android Auto)",
                 prefs.hideCarMode(), prefs::setHideCarMode), topLp(6));
         c.addView(toggle("Papan kekunci muncul di skrin kereta", prefs.imeOnCar(), prefs::setImeOnCar), topLp(6));
         c.addView(toggle("Pindahkan app yang sudah terbuka ke panel (kekalkan lagu / navigasi)",
@@ -565,8 +568,12 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
                         + "  • Ketik pembahagi → menu: Back, Tukar app, Buka semula, Skrin penuh, Tukar kiri/kanan.\n"
                         + "  • Butang Back kereta dihantar ke panel yang terakhir disentuh.\n\n"
                         + "D. Peta kosong (Waze) atau video tak keluar (audio sahaja)\n"
-                        + "  • Punca: app tu tukar ke mod \"companion Android Auto\" bila car mode aktif. "
-                        + "Pastikan tetapan \"Sembunyikan car mode\" ON (atau menu kereta → Car mode: DISEMBUNYI).\n"
+                        + "  • Punca: app yang ada sokongan Android Auto (Waze, YT Auto) kesan sambungan AA dan tukar UI "
+                        + "telefon ke mod \"companion\" (peta/video dihantar ke sesi AA app itu sendiri).\n"
+                        + "  • PENYELESAIAN: guna KLON app dalam profil lain, kerana klon tidak nampak Android Auto.\n"
+                        + "    Xiaomi: Settings → Apps → Dual apps → aktifkan Waze (jika tersenarai), ATAU\n"
+                        + "    pasang Shelter (F-Droid) → klon Waze ke Shelter.\n"
+                        + "    Kemudian pilih app yang bertanda [Dual apps] / [Profil …] untuk panel.\n"
                         + "  • Menu → 🧪 Uji video: jika jalur warna bergerak, panel kita OK dan masalah ialah app itu sendiri.\n"
                         + "  • Untuk video, pemain yang render dalam UI telefon paling serasi: YouTube / ReVanced, "
                         + "NewPipe, LibreTube, SmartTube, VLC, Fermata.\n\n"
