@@ -276,7 +276,8 @@ public class SplitLayout extends FrameLayout implements DividerView.Callback, Pa
         scrim.setBackgroundColor(Ui.SCRIM);
         scrim.setClickable(true);
         scrim.setOnClickListener(v -> closeOverlay());
-        int w = Math.min(getWidth() - Ui.dp(getContext(), 24), Ui.dp(getContext(), maxWidthDp));
+        int avail = getWidth() - Ui.dp(getContext(), 24);
+        int w = avail > 0 ? Math.min(avail, Ui.dp(getContext(), maxWidthDp)) : LayoutParams.MATCH_PARENT;
         LayoutParams lp = new LayoutParams(w, LayoutParams.WRAP_CONTENT, Gravity.CENTER);
         int m = Ui.dp(getContext(), 12);
         lp.setMargins(0, m, 0, m);
