@@ -46,7 +46,7 @@ public class SplitCarActivity extends CarActivity {
             L.e("Car UI init failed", t);
             layout = null;
             TextView tv = new TextView(this);
-            tv.setText("SplitScreenX gagal dimulakan:\n" + t + "\n\nBuka SplitScreenX di telefon → Log diagnostik.");
+            tv.setText(com.splitscreenx.auto.Tr.s(this, com.splitscreenx.auto.R.string.car_init_failed, String.valueOf(t)));
             tv.setTextColor(Color.WHITE);
             tv.setTextSize(18);
             tv.setGravity(Gravity.CENTER);

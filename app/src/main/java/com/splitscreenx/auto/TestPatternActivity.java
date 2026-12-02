@@ -37,7 +37,7 @@ public class TestPatternActivity extends Activity implements SurfaceHolder.Callb
         info.setGravity(Gravity.CENTER);
         info.setBackgroundColor(0x99000000);
         info.setPadding(24, 16, 24, 16);
-        info.setText("UJIAN VIDEO SplitScreenX\nJika jalur warna BERGERAK = lapisan video/peta OK.\nTekan Back untuk keluar.");
+        info.setText(Tr.s(this, R.string.test_pattern_text));
         root.addView(info, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
         setContentView(root);
     }

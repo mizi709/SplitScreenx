@@ -9,6 +9,7 @@ import android.content.Intent;
 import android.content.pm.InstallSourceInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Typeface;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -17,8 +18,12 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ArrayAdapter;
+import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.Switch;
@@ -30,39 +35,70 @@ import com.splitscreenx.auto.bridge.ShellBridge;
 import com.splitscreenx.auto.ui.Ui;
 
 import java.util.List;
-import java.util.Locale;
 
-/** Phone-side setup screen: Shizuku status, app selection, layout settings, guide, diagnostics. */
+/** Phone-side setup screen: Shizuku status, app selection, layout & performance, guide, diagnostics. */
 public class MainActivity extends Activity implements ShellBridge.Listener {
 
     private static final String SHIZUKU_PKG = "moe.shizuku.privileged.api";
     private static final String GEARHEAD_PKG = "com.google.android.projection.gearhead";
+    private static final String STORE = "com.android.vending";
+    private static final int REQ_PICK_APK = 4401;
+    private static final int PACKAGE_SOURCE_STORE = 2;
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private Prefs prefs;
     private TextView statusText;
+    private TextView thermalText;
     private LinearLayout statusButtons;
     private LinearLayout appsBox;
     private TextView installerText;
     private TextView logText;
+    private boolean installerIsStore = true;
+    private boolean storePromptShown;
+
+    @Override
+    protected void attachBaseContext(Context base) {
+        super.attachBaseContext(Tr.wrap(base));
+    }
+
+    private String t(int id) {
+        return Tr.s(this, id);
+    }
+
+    private String t(int id, Object... a) {
+        return Tr.s(this, id, a);
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         prefs = new Prefs(this);
+
         ScrollView sv = new ScrollView(this);
         sv.setFillViewport(true);
         sv.setBackgroundColor(Ui.BG);
-        LinearLayout root = new LinearLayout(this);
+        // Tablets / landscape: keep a readable column instead of stretching across the screen.
+        FrameLayout frame = new FrameLayout(this);
+        final int maxW = Ui.dp(this, 720);
+        LinearLayout root = new LinearLayout(this) {
+            @Override
+            protected void onMeasure(int wSpec, int hSpec) {
+                int w = MeasureSpec.getSize(wSpec);
+                if (w > maxW) wSpec = MeasureSpec.makeMeasureSpec(maxW, MeasureSpec.EXACTLY);
+                super.onMeasure(wSpec, hSpec);
+            }
+        };
         root.setOrientation(LinearLayout.VERTICAL);
         int p = Ui.dp(this, 16);
         root.setPadding(p, Ui.dp(this, 24), p, Ui.dp(this, 32));
-        sv.addView(root);
+        frame.addView(root, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL));
+        sv.addView(frame);
         setContentView(sv);
 
         root.addView(Ui.title(this, "SplitScreenX", 26));
-        root.addView(Ui.text(this, "Skrin terbahagi untuk Android Auto • Peta + Media • Shizuku (tanpa root)",
-                14, Ui.TEXT_DIM));
+        root.addView(Ui.text(this, t(R.string.main_subtitle), 14, Ui.TEXT_DIM));
+        root.addView(buildLanguageRow(), topLp(10));
 
         root.addView(buildStatusCard(), cardLp());
         root.addView(buildAppsCard(), cardLp());
@@ -85,22 +121,6 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
         if (!prefs.disclaimerAccepted()) showDisclaimer();
     }
 
-    private void showDisclaimer() {
-        new AlertDialog.Builder(this)
-                .setTitle("Penafian penggunaan")
-                .setMessage("SplitScreenX memaparkan app telefon (termasuk video) di skrin kereta melalui Android Auto "
-                        + "tanpa had kelajuan dari pihak app ini.\n\n"
-                        + "• Paparan video bertujuan untuk penumpang.\n"
-                        + "• Pemandu menanggung sepenuhnya risiko dan tanggungjawab penggunaan semasa kenderaan bergerak, "
-                        + "termasuk pematuhan undang-undang jalan raya.\n"
-                        + "• Pembangun tidak bertanggungjawab atas sebarang kemalangan, saman atau kerosakan.\n\n"
-                        + "Teruskan hanya jika anda bersetuju.")
-                .setCancelable(false)
-                .setPositiveButton("Saya faham & setuju", (d, w) -> prefs.setDisclaimerAccepted())
-                .setNegativeButton("Keluar", (d, w) -> finish())
-                .show();
-    }
-
     @Override
     protected void onPause() {
         ShellBridge.get().removeListener(this);
@@ -111,15 +131,58 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
     @Override
     public void onBridgeStateChanged(ShellBridge.State state) {
         refreshStatus();
-        if (state == ShellBridge.State.READY) maybePromptStoreInstall();
+        if (state == ShellBridge.State.READY) {
+            AppList.invalidate(); // clones become listable once the bridge is up
+            maybePromptStoreInstall();
+        }
+    }
+
+    // ------------------------------------------------------------------ language
+
+    private View buildLanguageRow() {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.addView(Ui.text(this, t(R.string.language) + "  ", 14, Ui.TEXT_DIM));
+        String cur = prefs.language();
+        String[][] options = {
+                {Prefs.LANG_AUTO, t(R.string.language_auto)},
+                {Prefs.LANG_MS, "Bahasa Melayu"},
+                {Prefs.LANG_EN, "English"}};
+        LinearLayout buttons = buttonRow();
+        for (String[] o : options) {
+            boolean sel = o[0].equals(cur);
+            buttons.addView(sel ? Ui.accentButton(this, "✓ " + o[1], null) : Ui.button(this, o[1], v -> {
+                prefs.setLanguage(o[0]);
+                recreate();
+            }));
+        }
+        row.addView(wrapScroll(buttons));
+        return row;
+    }
+
+    // ------------------------------------------------------------------ disclaimer
+
+    private void showDisclaimer() {
+        new AlertDialog.Builder(this)
+                .setTitle(t(R.string.disclaimer_title))
+                .setMessage(t(R.string.disclaimer_body))
+                .setCancelable(false)
+                .setPositiveButton(t(R.string.disclaimer_accept), (d, w) -> {
+                    prefs.setDisclaimerAccepted();
+                    maybePromptStoreInstall();
+                })
+                .setNegativeButton(t(R.string.action_exit), (d, w) -> finish())
+                .show();
     }
 
     // ------------------------------------------------------------------ status
 
     private View buildStatusCard() {
-        LinearLayout c = card("1. Status Shizuku");
+        LinearLayout c = card(t(R.string.card_status));
         statusText = Ui.text(this, "", 15, Ui.TEXT);
         c.addView(statusText);
+        thermalText = Ui.text(this, "", 13, Ui.TEXT_DIM);
+        c.addView(thermalText, topLp(4));
         statusButtons = buttonRow();
         c.addView(wrapScroll(statusButtons), topLp(10));
         installerText = Ui.text(this, "", 13, Ui.TEXT_DIM);
@@ -133,100 +196,129 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
         boolean installed = isInstalled(SHIZUKU_PKG);
         String text;
         if (st == ShellBridge.State.READY) {
-            text = "✓ Sedia — bridge berjalan (" + b.serviceInfo() + ")";
+            text = t(R.string.status_ready, b.serviceInfo());
         } else if (st == ShellBridge.State.NO_SHIZUKU && !installed) {
-            text = "✗ Shizuku belum dipasang.";
+            text = "✗ " + t(R.string.status_shizuku_missing);
         } else {
-            text = (st == ShellBridge.State.CONNECTING ? "… " : "✗ ") + ShellBridge.describe(st);
+            text = (st == ShellBridge.State.CONNECTING ? "… " : st == ShellBridge.State.IDLE ? "✓ " : "✗ ")
+                    + ShellBridge.describe(this, st);
         }
         statusText.setText(text);
-        statusText.setTextColor(st == ShellBridge.State.READY ? Ui.OK
+        statusText.setTextColor(st == ShellBridge.State.READY || st == ShellBridge.State.IDLE ? Ui.OK
                 : st == ShellBridge.State.CONNECTING ? Ui.WARN : Ui.ERROR);
+
+        int thermal = Thermal.status(this);
+        thermalText.setText(t(R.string.thermal_label, t(Thermal.labelRes(thermal))));
+        thermalText.setTextColor(thermal >= android.os.PowerManager.THERMAL_STATUS_MODERATE ? Ui.WARN : Ui.TEXT_DIM);
 
         statusButtons.removeAllViews();
         if (st == ShellBridge.State.NEED_PERMISSION) {
-            statusButtons.addView(Ui.accentButton(this, "Beri kebenaran", v -> b.requestPermission()));
+            statusButtons.addView(Ui.accentButton(this, t(R.string.action_grant_permission), v -> b.requestPermission()));
         }
-        if (installed) {
-            statusButtons.addView(Ui.button(this, "Buka Shizuku", v -> openApp(SHIZUKU_PKG)));
-        }
+        if (installed) statusButtons.addView(Ui.button(this, t(R.string.action_open_shizuku), v -> openApp(SHIZUKU_PKG)));
         if (st == ShellBridge.State.READY) {
-            statusButtons.addView(Ui.button(this, "Pasang semula sebagai Play Store", v -> reinstallAsStore()));
-            statusButtons.addView(Ui.button(this, "Kemas kini dari fail APK", v -> pickUpdateApk()));
+            statusButtons.addView(Ui.button(this, t(R.string.action_reinstall_store), v -> reinstallAsStore()));
+            statusButtons.addView(Ui.button(this, t(R.string.action_update_from_apk), v -> pickUpdateApk()));
         }
-        statusButtons.addView(Ui.button(this, "Semak semula", v -> {
+        statusButtons.addView(Ui.button(this, t(R.string.action_recheck), v -> {
             b.evaluate();
             refreshStatus();
         }));
     }
 
+    @SuppressWarnings("deprecation")
     private void refreshInstaller() {
-        StringBuilder sb = new StringBuilder("Sumber pemasangan (yang disemak Android Auto):\n");
+        StringBuilder sb = new StringBuilder(t(R.string.installer_header)).append('\n');
         boolean allStore = true;
         String installer = null;
         try {
             PackageManager pm = getPackageManager();
-            if (android.os.Build.VERSION.SDK_INT >= 30) {
+            if (Build.VERSION.SDK_INT >= 30) {
                 InstallSourceInfo info = pm.getInstallSourceInfo(getPackageName());
                 installer = info.getInstallingPackageName();
-                allStore &= line(sb, "Installer", installer);
-                allStore &= line(sb, "Initiating", info.getInitiatingPackageName());
-                line(sb, "Originating", info.getOriginatingPackageName());
-                if (android.os.Build.VERSION.SDK_INT >= 33) {
+                allStore &= line(sb, t(R.string.installer_installer), installer);
+                allStore &= line(sb, t(R.string.installer_initiating), info.getInitiatingPackageName());
+                line(sb, t(R.string.installer_originating), info.getOriginatingPackageName());
+                if (Build.VERSION.SDK_INT >= 33) {
                     int src = info.getPackageSource();
-                    boolean store = src == PackageInstaller_PACKAGE_SOURCE_STORE;
-                    sb.append(store ? "✓ " : "• ").append("Package source: ").append(src)
-                            .append(store ? " (STORE)" : " (bukan STORE)").append('\n');
+                    boolean store = src == PACKAGE_SOURCE_STORE;
+                    sb.append(store ? "✓ " : "• ").append(t(R.string.installer_source)).append(": ").append(src)
+                            .append(store ? " (STORE)" : "").append('\n');
                 }
-                if (android.os.Build.VERSION.SDK_INT >= 34) {
-                    line(sb, "Update owner", info.getUpdateOwnerPackageName());
-                }
+                if (Build.VERSION.SDK_INT >= 34) line(sb, t(R.string.installer_update_owner), info.getUpdateOwnerPackageName());
             } else {
-                installer = installerOf(getPackageName());
-                allStore &= line(sb, "Installer", installer);
+                installer = pm.getInstallerPackageName(getPackageName());
+                allStore &= line(sb, t(R.string.installer_installer), installer);
             }
         } catch (Exception e) {
-            sb.append("(tidak dapat dibaca: ").append(e).append(")\n");
+            sb.append("(").append(e).append(")\n");
         }
-        boolean play = "com.android.vending".equals(installer);
-        sb.append(play
-                ? (allStore ? "✓ Android Auto sepatutnya memaparkan app ini."
-                : "✓ Installer = Play Store. Jika AA masih tidak papar, aktifkan \"Unknown sources\" dalam tetapan developer AA.")
-                : "⚠ Installer bukan Play Store — AA mungkin sembunyikan app ini. Tekan \"Pasang semula sebagai Play Store\" "
-                + "(guna Shizuku), atau KingInstaller, atau aktifkan \"Unknown sources\" dalam tetapan developer AA.");
-        sb.append('\n').append(isInstalled(GEARHEAD_PKG) ? "Android Auto dipasang." : "Android Auto tidak dijumpai.");
+        boolean play = STORE.equals(installer);
+        sb.append(play ? (allStore ? t(R.string.installer_ok) : t(R.string.installer_ok_partial))
+                : t(R.string.installer_not_store));
+        sb.append('\n').append(t(isInstalled(GEARHEAD_PKG) ? R.string.aa_installed : R.string.aa_missing));
         installerText.setText(sb.toString());
         installerText.setTextColor(play ? Ui.TEXT_DIM : Ui.WARN);
         installerIsStore = play;
         maybePromptStoreInstall();
     }
 
-    private boolean installerIsStore = true;
-    private boolean storePromptShown;
+    /** @return true if the value is the Play Store */
+    private boolean line(StringBuilder sb, String name, String value) {
+        boolean store = STORE.equals(value);
+        sb.append(store ? "✓ " : "• ").append(name).append(": ").append(value == null ? t(R.string.none) : value).append('\n');
+        return store;
+    }
 
-    /**
-     * A normal (file manager) install hides the app from Android Auto. Offer the one-tap fix as
-     * soon as the bridge is ready, once per app version.
-     */
+    /** A normal (file manager) install hides the app from Android Auto: offer the fix once per version. */
     private void maybePromptStoreInstall() {
         if (installerIsStore || storePromptShown || isFinishing() || !prefs.disclaimerAccepted()) return;
         if (ShellBridge.get().state() != ShellBridge.State.READY) return;
-        android.content.SharedPreferences sp = getSharedPreferences("splitx", MODE_PRIVATE);
         String key = "store_prompt_" + BuildConfig.VERSION_CODE;
-        if (sp.getBoolean(key, false)) return;
+        if (prefs.flag(key)) return;
         storePromptShown = true;
-        sp.edit().putBoolean(key, true).apply();
+        prefs.setFlag(key);
         new AlertDialog.Builder(this)
-                .setTitle("Android Auto belum boleh nampak app ini")
-                .setMessage("App ini dipasang cara biasa, jadi Android Auto menyembunyikannya daripada "
-                        + "\"Customize launcher\". Betulkan sekarang? Shizuku akan memasangnya semula sebagai "
-                        + "Play Store (sama seperti KingInstaller). Selepas itu, putuskan & sambung semula Android Auto.")
-                .setPositiveButton("Betulkan sekarang", (d, w) -> reinstallAsStore())
-                .setNegativeButton("Nanti", null)
+                .setTitle(t(R.string.store_prompt_title))
+                .setMessage(t(R.string.store_prompt_body))
+                .setPositiveButton(t(R.string.action_fix_now), (d, w) -> reinstallAsStore())
+                .setNegativeButton(t(R.string.action_later), null)
                 .show();
     }
 
-    private static final int REQ_PICK_APK = 4401;
+    private void reinstallAsStore() {
+        ISplitService s = ShellBridge.get().service();
+        if (s == null) {
+            toast(ShellBridge.describe(this, ShellBridge.get().state()));
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(t(R.string.reinstall_title))
+                .setMessage(t(R.string.reinstall_body))
+                .setPositiveButton(t(R.string.action_continue), (d, w) -> {
+                    String apk = getApplicationInfo().sourceDir;
+                    L.i("Reinstall as store: " + apk);
+                    toast(t(R.string.reinstalling));
+                    ShellBridge.IO.execute(() -> {
+                        String r;
+                        try {
+                            r = s.reinstallAsStore(getPackageName(), apk);
+                        } catch (Exception e) {
+                            r = t(R.string.install_process_closed, String.valueOf(e));
+                        }
+                        final String msg = r;
+                        L.i("Reinstall result: " + msg);
+                        main.post(() -> {
+                            if (isFinishing()) return;
+                            new AlertDialog.Builder(this).setTitle(t(R.string.result)).setMessage(msg)
+                                    .setPositiveButton("OK", null).show();
+                            refreshInstaller();
+                        });
+                    });
+                })
+                .setNegativeButton(t(R.string.action_cancel), null)
+                .show();
+    }
 
     private void pickUpdateApk() {
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
@@ -236,7 +328,11 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
             startActivityForResult(i, REQ_PICK_APK);
         } catch (Exception e) {
             i.setType("*/*");
-            startActivityForResult(i, REQ_PICK_APK);
+            try {
+                startActivityForResult(i, REQ_PICK_APK);
+            } catch (Exception e2) {
+                toast(String.valueOf(e2));
+            }
         }
     }
 
@@ -247,104 +343,64 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
         final android.net.Uri uri = data.getData();
         ISplitService s = ShellBridge.get().service();
         if (s == null) {
-            Toast.makeText(this, ShellBridge.describe(ShellBridge.get().state()), Toast.LENGTH_LONG).show();
+            toast(ShellBridge.describe(this, ShellBridge.get().state()));
             return;
         }
-        Toast.makeText(this, "Menyemak APK…", Toast.LENGTH_SHORT).show();
+        toast(t(R.string.checking_apk));
         ShellBridge.IO.execute(() -> {
             String msg;
             java.io.File tmp = new java.io.File(getCacheDir(), "update.apk");
             try {
                 try (java.io.InputStream in = getContentResolver().openInputStream(uri);
                      java.io.FileOutputStream out = new java.io.FileOutputStream(tmp)) {
+                    if (in == null) throw new java.io.IOException("no input");
                     byte[] buf = new byte[64 * 1024];
                     int n;
                     while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
                 }
                 android.content.pm.PackageInfo pi = getPackageManager().getPackageArchiveInfo(tmp.getPath(), 0);
                 if (pi == null || !getPackageName().equals(pi.packageName)) {
-                    msg = "Fail ini bukan APK SplitScreenX" + (pi != null ? " (" + pi.packageName + ")" : "") + ".";
+                    msg = t(R.string.apk_not_ours, pi != null ? pi.packageName : "?");
                 } else {
                     L.i("Installing update " + pi.versionName + " as Play Store");
                     try (android.os.ParcelFileDescriptor pfd = android.os.ParcelFileDescriptor.open(tmp,
                             android.os.ParcelFileDescriptor.MODE_READ_ONLY)) {
                         String r = s.installApk(pfd, tmp.length());
-                        msg = r.startsWith("OK") ? "Berjaya dipasang (" + pi.versionName + ")." : "Gagal: " + r;
+                        msg = r.startsWith("OK") ? t(R.string.update_ok, pi.versionName) : t(R.string.update_failed, r);
                     }
                 }
             } catch (Exception e) {
                 // the package manager kills this process when it replaces the app
-                msg = "Proses ditutup oleh pemasangan (biasanya bermaksud berjaya): " + e;
+                msg = t(R.string.install_process_closed, String.valueOf(e));
             } finally {
+                //noinspection ResultOfMethodCallIgnored
                 tmp.delete();
             }
             final String m = msg;
             L.i("Update result: " + m);
             main.post(() -> {
                 if (isFinishing()) return;
-                new AlertDialog.Builder(this).setTitle("Kemas kini").setMessage(m).setPositiveButton("OK", null).show();
+                new AlertDialog.Builder(this).setTitle(t(R.string.update_title)).setMessage(m)
+                        .setPositiveButton("OK", null).show();
             });
         });
-    }
-
-    private static final int PackageInstaller_PACKAGE_SOURCE_STORE = 2;
-
-    /** @return true if the value is the Play Store */
-    private static boolean line(StringBuilder sb, String name, String value) {
-        boolean store = "com.android.vending".equals(value);
-        sb.append(store ? "✓ " : "• ").append(name).append(": ").append(value == null ? "(tiada)" : value).append('\n');
-        return store;
-    }
-
-    private void reinstallAsStore() {
-        ISplitService s = ShellBridge.get().service();
-        if (s == null) {
-            Toast.makeText(this, ShellBridge.describe(ShellBridge.get().state()), Toast.LENGTH_LONG).show();
-            return;
-        }
-        new AlertDialog.Builder(this)
-                .setTitle("Pasang semula sebagai Play Store?")
-                .setMessage("SplitScreenX akan dipasang semula oleh Shizuku dengan installer com.android.vending "
-                        + "(sama seperti KingInstaller). Tetapan dikekalkan. App akan tertutup sendiri; buka semula selepas ~10 saat.")
-                .setPositiveButton("Teruskan", (d, w) -> {
-                    String apk = getApplicationInfo().sourceDir;
-                    L.i("Reinstall as store: " + apk);
-                    Toast.makeText(this, "Memasang semula…", Toast.LENGTH_LONG).show();
-                    ShellBridge.IO.execute(() -> {
-                        String r;
-                        try {
-                            r = s.reinstallAsStore(getPackageName(), apk);
-                        } catch (Exception e) {
-                            r = "Proses ditutup oleh pemasangan (biasanya bermaksud berjaya): " + e;
-                        }
-                        final String msg = r;
-                        L.i("Reinstall result: " + msg);
-                        main.post(() -> {
-                            if (isFinishing()) return;
-                            new AlertDialog.Builder(this).setTitle("Keputusan").setMessage(msg)
-                                    .setPositiveButton("OK", null).show();
-                            refreshInstaller();
-                        });
-                    });
-                })
-                .setNegativeButton("Batal", null)
-                .show();
     }
 
     // ------------------------------------------------------------------ apps
 
     private View buildAppsCard() {
-        LinearLayout c = card("2. App untuk setiap panel");
+        LinearLayout c = card(t(R.string.card_apps));
         appsBox = new LinearLayout(this);
         appsBox.setOrientation(LinearLayout.VERTICAL);
         c.addView(appsBox);
+        c.addView(Ui.text(this, t(R.string.apps_clone_hint), 12, Ui.TEXT_DIM), topLp(8));
         return c;
     }
 
     private void refreshApps() {
         appsBox.removeAllViews();
-        appsBox.addView(appRow(Prefs.SLOT_NAV, "Panel kecil — Peta / Navigasi"));
-        appsBox.addView(appRow(Prefs.SLOT_MEDIA, "Panel besar — Media / Video"), topLp(8));
+        appsBox.addView(appRow(Prefs.SLOT_NAV, t(R.string.pane_nav_title)));
+        appsBox.addView(appRow(Prefs.SLOT_MEDIA, t(R.string.pane_media_title)), topLp(8));
     }
 
     private View appRow(int slot, String title) {
@@ -359,21 +415,19 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
         LinearLayout texts = new LinearLayout(this);
         texts.setOrientation(LinearLayout.VERTICAL);
         texts.addView(Ui.text(this, title, 12, Ui.TEXT_DIM));
-        int user = prefs.user(slot);
-        TextView name = Ui.title(this, AppList.label(this, comp)
-                + (user >= 0 ? "  [" + AppList.profileName(null, user) + "]" : ""), 16);
+        TextView name = Ui.title(this, AppList.targetLabel(this, comp, prefs.user(slot)), 16);
         name.setSingleLine(true);
         name.setEllipsize(TextUtils.TruncateAt.END);
         texts.addView(name);
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, -2, 1f);
         tlp.leftMargin = Ui.dp(this, 12);
         row.addView(texts, tlp);
-        row.addView(Ui.button(this, "Tukar", v -> pickApp(slot)));
+        row.addView(Ui.button(this, t(R.string.action_change), v -> pickApp(slot)));
         return row;
     }
 
     private void pickApp(int slot) {
-        Toast.makeText(this, "Memuatkan senarai app…", Toast.LENGTH_SHORT).show();
+        toast(t(R.string.loading_apps));
         new Thread(() -> {
             List<AppList.Entry> apps = AppList.load(this, slot);
             main.post(() -> {
@@ -389,46 +443,43 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
                         ImageView i = new ImageView(ctx);
                         i.setImageDrawable(e.icon);
                         r.addView(i, new LinearLayout.LayoutParams(Ui.dp(ctx, 36), Ui.dp(ctx, 36)));
-                        TextView t = Ui.text(ctx, e.displayLabel() + (e.rank < Integer.MAX_VALUE - 1 ? "  ★" : ""), 16, Ui.TEXT);
+                        TextView tv = Ui.text(ctx, e.displayLabel(ctx) + (e.suggested() ? "  ★" : ""), 16, Ui.TEXT);
                         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
                         lp.leftMargin = Ui.dp(ctx, 14);
-                        r.addView(t, lp);
+                        r.addView(tv, lp);
                         return r;
                     }
                 };
                 new AlertDialog.Builder(this)
-                        .setTitle(slot == Prefs.SLOT_NAV ? "Pilih app peta" : "Pilih app media")
+                        .setTitle(t(slot == Prefs.SLOT_NAV ? R.string.picker_for_map : R.string.picker_for_media))
                         .setAdapter(ad, (d, which) -> {
                             AppList.Entry e = apps.get(which);
                             int os = slot == Prefs.SLOT_NAV ? Prefs.SLOT_MEDIA : Prefs.SLOT_NAV;
                             String other = prefs.component(os);
                             if (other != null && other.startsWith(e.pkg + "/") && prefs.user(os) == e.user) {
-                                Toast.makeText(this, "App ini sudah digunakan di panel lain.", Toast.LENGTH_LONG).show();
+                                toast(t(R.string.picker_taken, e.label));
                                 return;
                             }
                             prefs.setTarget(slot, e.component, e.user);
                             refreshApps();
                         })
-                        .setNegativeButton("Batal", null)
+                        .setNegativeButton(t(R.string.action_cancel), null)
                         .show();
             });
         }, "splitx-apps").start();
     }
 
-    // ------------------------------------------------------------------ layout settings
+    // ------------------------------------------------------------------ layout & performance
 
     private View buildLayoutCard() {
-        LinearLayout c = card("3. Susun atur & prestasi");
-        c.addView(Ui.text(this, "Mod prestasi (kurangkan haba telefon):", 15, Ui.TEXT));
-        android.widget.RadioGroup rg = new android.widget.RadioGroup(this);
-        String[] perfLabels = {
-                "Jimat haba: 30 fps, resolusi 75%",
-                "Seimbang: 30 fps, resolusi penuh (disyorkan, AA stream ~30 fps)",
-                "Maksimum: kadar penuh paparan (lebih panas)"};
-        for (int i = 0; i < perfLabels.length; i++) {
-            android.widget.RadioButton rb = new android.widget.RadioButton(this);
+        LinearLayout c = card(t(R.string.card_layout));
+        c.addView(Ui.text(this, t(R.string.perf_title), 15, Ui.TEXT));
+        RadioGroup rg = new RadioGroup(this);
+        int[] labels = {R.string.perf_eco, R.string.perf_balanced, R.string.perf_max};
+        for (int i = 0; i < labels.length; i++) {
+            RadioButton rb = new RadioButton(this);
             rb.setId(1000 + i);
-            rb.setText(perfLabels[i]);
+            rb.setText(t(labels[i]));
             rb.setTextColor(Ui.TEXT);
             rb.setTextSize(14);
             rg.addView(rb);
@@ -436,26 +487,22 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
         rg.check(1000 + prefs.perfMode());
         rg.setOnCheckedChangeListener((g, id) -> prefs.setPerfMode(id - 1000));
         c.addView(rg, topLp(2));
-        c.addView(toggle("Panel peta di sebelah kiri", prefs.navOnLeft(), prefs::setNavOnLeft));
-        c.addView(slider("Lebar panel peta", 18, 82, Math.round(prefs.navFraction() * 100), "%",
+        c.addView(toggle(t(R.string.opt_auto_eco), prefs.autoEco(), prefs::setAutoEco), topLp(6));
+        c.addView(toggle(t(R.string.opt_nav_first), prefs.navOnLeft(), prefs::setNavOnLeft), topLp(6));
+        c.addView(slider(t(R.string.opt_nav_width), 18, 82, Math.round(prefs.navFraction() * 100), "%",
                 v -> prefs.setNavFraction(v / 100f)), topLp(6));
-        c.addView(slider("Saiz UI dalam panel peta", 50, 200, Math.round(prefs.density(Prefs.SLOT_NAV) * 100), "%",
+        c.addView(slider(t(R.string.opt_ui_size_nav), 50, 200, Math.round(prefs.density(Prefs.SLOT_NAV) * 100), "%",
                 v -> prefs.setDensity(Prefs.SLOT_NAV, v / 100f)), topLp(6));
-        c.addView(slider("Saiz UI dalam panel media", 50, 200, Math.round(prefs.density(Prefs.SLOT_MEDIA) * 100), "%",
+        c.addView(slider(t(R.string.opt_ui_size_media), 50, 200, Math.round(prefs.density(Prefs.SLOT_MEDIA) * 100), "%",
                 v -> prefs.setDensity(Prefs.SLOT_MEDIA, v / 100f)), topLp(6));
-        c.addView(slider("Resolusi render (rendah = lebih lancar)", 50, 150, Math.round(prefs.resolution() * 100), "%",
+        c.addView(slider(t(R.string.opt_resolution), 50, 150, Math.round(prefs.resolution() * 100), "%",
                 v -> prefs.setResolution(v / 100f)), topLp(6));
-        c.addView(toggle("Matikan car mode jika aktif (sesetengah app guna car mode untuk kesan Android Auto)",
-                prefs.hideCarMode(), prefs::setHideCarMode), topLp(6));
-        c.addView(toggle("Papan kekunci muncul di skrin kereta", prefs.imeOnCar(), prefs::setImeOnCar), topLp(6));
-        c.addView(toggle("Pindahkan app yang sudah terbuka ke panel (kekalkan lagu / navigasi)",
-                prefs.moveExisting(), prefs::setMoveExisting), topLp(6));
-        c.addView(toggle("Paksa mula semula jika app enggan muncul di panel", prefs.autoForce(), prefs::setAutoForce),
-                topLp(6));
-        c.addView(toggle("Tutup app bila keluar Android Auto (off = pindah balik ke telefon)",
-                prefs.closeOnExit(), prefs::setCloseOnExit), topLp(6));
-        c.addView(Ui.text(this, "Saiz UI dan resolusi berkuat kuasa pada sesi seterusnya "
-                + "(keluar & masuk semula SplitScreenX di Android Auto).", 12, Ui.TEXT_DIM), topLp(8));
+        c.addView(toggle(t(R.string.opt_ime_car), prefs.imeOnCar(), prefs::setImeOnCar), topLp(6));
+        c.addView(toggle(t(R.string.opt_move_existing), prefs.moveExisting(), prefs::setMoveExisting), topLp(6));
+        c.addView(toggle(t(R.string.opt_auto_force), prefs.autoForce(), prefs::setAutoForce), topLp(6));
+        c.addView(toggle(t(R.string.opt_close_on_exit), prefs.closeOnExit(), prefs::setCloseOnExit), topLp(6));
+        c.addView(toggle(t(R.string.opt_car_mode), prefs.hideCarMode(), prefs::setHideCarMode), topLp(6));
+        c.addView(Ui.text(this, t(R.string.opt_note_next_session), 12, Ui.TEXT_DIM), topLp(8));
         return c;
     }
 
@@ -481,15 +528,15 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
     private View slider(String label, int min, int max, int value, String unit, IntSetter setter) {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        TextView t = Ui.text(this, label + ": " + value + unit, 15, Ui.TEXT);
-        box.addView(t);
+        TextView tv = Ui.text(this, label + ": " + value + unit, 15, Ui.TEXT);
+        box.addView(tv);
         SeekBar sb = new SeekBar(this);
         sb.setMax(max - min);
         sb.setProgress(Math.max(0, Math.min(max - min, value - min)));
         sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                t.setText(label + ": " + (progress + min) + unit);
+                tv.setText(label + ": " + (progress + min) + unit);
                 if (fromUser) setter.set(progress + min);
             }
 
@@ -508,16 +555,15 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
     // ------------------------------------------------------------------ test
 
     private View buildTestCard() {
-        LinearLayout c = card("4. Uji tanpa kereta");
-        c.addView(Ui.text(this, "Pratonton menjalankan skrin terbahagi yang sama di telefon (landskap). "
-                + "Seret pembahagi untuk ubah saiz, ketik pembahagi untuk menu.", 13, Ui.TEXT_DIM));
+        LinearLayout c = card(t(R.string.card_test));
+        c.addView(Ui.text(this, t(R.string.test_hint), 13, Ui.TEXT_DIM));
         LinearLayout row = buttonRow();
-        row.addView(Ui.accentButton(this, "▶ Pratonton di telefon",
+        row.addView(Ui.accentButton(this, t(R.string.action_preview),
                 v -> startActivity(new Intent(this, PreviewActivity.class))));
-        row.addView(Ui.button(this, "Uji bridge", v -> testBridge()));
-        row.addView(Ui.button(this, "Mulakan semula bridge", v -> {
+        row.addView(Ui.button(this, t(R.string.action_test_bridge), v -> testBridge()));
+        row.addView(Ui.button(this, t(R.string.action_restart_bridge), v -> {
             ShellBridge.get().shutdown();
-            Toast.makeText(this, "Bridge dimulakan semula. Semua paparan maya ditutup.", Toast.LENGTH_SHORT).show();
+            toast(t(R.string.bridge_restarted));
         }));
         c.addView(wrapScroll(row), topLp(10));
         return c;
@@ -526,20 +572,21 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
     private void testBridge() {
         ISplitService s = ShellBridge.get().service();
         if (s == null) {
-            Toast.makeText(this, ShellBridge.describe(ShellBridge.get().state()), Toast.LENGTH_LONG).show();
+            toast(ShellBridge.describe(this, ShellBridge.get().state()));
             return;
         }
         ShellBridge.IO.execute(() -> {
             String r;
             try {
-                r = "Protokol v" + s.version() + "\n" + s.info();
+                r = "Protocol v" + s.version() + "\n" + s.info();
             } catch (Exception e) {
-                r = "Gagal: " + e;
+                r = String.valueOf(e);
             }
             final String msg = r;
             main.post(() -> {
                 L.i("Bridge test: " + msg.replace('\n', ' '));
-                new AlertDialog.Builder(this).setTitle("Bridge Shizuku").setMessage(msg)
+                if (isFinishing()) return;
+                new AlertDialog.Builder(this).setTitle(t(R.string.bridge_title)).setMessage(msg)
                         .setPositiveButton("OK", null).show();
                 refreshLog();
             });
@@ -549,93 +596,36 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
     // ------------------------------------------------------------------ guide
 
     private View buildGuideCard() {
-        LinearLayout c = card("5. Panduan pemasangan Android Auto");
-        String guide = String.format(Locale.US,
-                "A. Shizuku (tanpa root)\n"
-                        + "  1. Pasang Shizuku. Aktifkan Developer options → Wireless debugging.\n"
-                        + "  2. Dalam Shizuku: \"Start via Wireless debugging\" (pair sekali sahaja).\n"
-                        + "  3. Kembali ke sini → \"Beri kebenaran\".\n"
-                        + "  Nota: Shizuku perlu dimulakan semula selepas telefon reboot.\n\n"
-                        + "B. Supaya Android Auto paparkan app ini\n"
-                        + "  • Tekan \"Pasang semula sebagai Play Store\" di atas (guna Shizuku), ATAU\n"
-                        + "  • Pasang APK guna KingInstaller dengan installer \"com.android.vending\", ATAU\n"
-                        + "  • Android Auto → ketik \"Version\" 10x → menu ⋮ Developer settings → "
-                        + "aktifkan \"Unknown sources\".\n"
-                        + "  • Kemudian Android Auto → Customize launcher → tandakan SplitScreenX.\n\n"
-                        + "C. Dalam kereta\n"
-                        + "  • Buka SplitScreenX dari launcher Android Auto.\n"
-                        + "  • Seret pembahagi tengah untuk ubah saiz (snap 1/3, 1/2, 2/3).\n"
-                        + "  • Ketik pembahagi → menu: Back, Tukar app, Buka semula, Skrin penuh, Tukar kiri/kanan.\n"
-                        + "  • Butang Back kereta dihantar ke panel yang terakhir disentuh.\n\n"
-                        + "D. Peta kosong (Waze) atau video tak keluar (audio sahaja)\n"
-                        + "  • Punca: app yang ada sokongan Android Auto (Waze, YT Auto) kesan sambungan AA dan tukar UI "
-                        + "telefon ke mod \"companion\" (peta/video dihantar ke sesi AA app itu sendiri).\n"
-                        + "  • PENYELESAIAN: guna KLON app dalam profil lain, kerana klon tidak nampak Android Auto.\n"
-                        + "    Xiaomi: Settings → Apps → Dual apps → aktifkan Waze (jika tersenarai), ATAU\n"
-                        + "    pasang Shelter (F-Droid) → klon Waze ke Shelter.\n"
-                        + "    Kemudian pilih app yang bertanda [Dual apps] / [Profil …] untuk panel.\n"
-                        + "  • Menu → 🧪 Uji video: jika jalur warna bergerak, panel kita OK dan masalah ialah app itu sendiri.\n"
-                        + "  • Untuk video, pemain yang render dalam UI telefon paling serasi: YouTube / ReVanced, "
-                        + "NewPipe, LibreTube, SmartTube, VLC, Fermata.\n\n"
-                        + "E. Telefon panas\n"
-                        + "  • Guna Mod prestasi \"Jimat haba\" atau \"Seimbang\".\n"
-                        + "  • Punca utama haba: Android Auto wayarles (WiFi + encoder video), video & peta GPU, "
-                        + "pengecas wayarles. Kabel USB + telefon jauh dari cahaya matahari/aliran udara membantu.\n"
-                        + "  • Shizuku sendiri hampir tidak guna CPU. Bridge SplitScreenX berhenti sendiri 30 saat selepas tidak digunakan.\n\n"
-                        + "F. Kemas kini app\n"
-                        + "  • Guna \"Kemas kini dari fail APK\" (perlu Shizuku) supaya app kekal dikenali sebagai Play Store. "
-                        + "Pasang cara biasa akan menyembunyikannya semula dari Android Auto.\n\n"
-                        + "G. Jika panel hitam / app tak muncul\n"
-                        + "  • Menu → ⟲ Paksa mula. Android 10–12: biarkan telefon tidak berkunci.\n"
-                        + "  • Salin Log diagnostik + Log bridge dan hantar untuk analisis."
-        );
-        TextView t = Ui.text(this, guide, 14, Ui.TEXT);
-        t.setLineSpacing(0, 1.15f);
-        c.addView(t);
-        LinearLayout row = buttonRow();
+        LinearLayout c = card(t(R.string.card_guide));
+        TextView tv = Ui.text(this, t(R.string.guide_body), 14, Ui.TEXT);
+        tv.setLineSpacing(0, 1.15f);
+        c.addView(tv);
         if (isInstalled(GEARHEAD_PKG)) {
-            row.addView(Ui.button(this, "Buka tetapan Android Auto", v -> openAndroidAutoSettings()));
+            LinearLayout row = buttonRow();
+            row.addView(Ui.button(this, t(R.string.action_open_aa_info), v -> openAppInfo(GEARHEAD_PKG)));
+            c.addView(wrapScroll(row), topLp(10));
         }
-        c.addView(wrapScroll(row), topLp(10));
         return c;
-    }
-
-    private void openAndroidAutoSettings() {
-        try {
-            Intent i = new Intent(Intent.ACTION_MAIN);
-            i.setClassName(GEARHEAD_PKG, "com.google.android.apps.auto.carservice.service.impl.CarSettingsActivity");
-            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            startActivity(i);
-        } catch (Exception e) {
-            try {
-                Intent i = new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                        android.net.Uri.parse("package:" + GEARHEAD_PKG));
-                startActivity(i);
-            } catch (Exception e2) {
-                Toast.makeText(this, "Tidak dapat membuka tetapan Android Auto.", Toast.LENGTH_SHORT).show();
-            }
-        }
     }
 
     // ------------------------------------------------------------------ log
 
     private View buildLogCard() {
-        LinearLayout c = card("6. Log diagnostik");
+        LinearLayout c = card(t(R.string.card_log));
         logText = Ui.text(this, "", 11, Ui.TEXT_DIM);
         logText.setTypeface(Typeface.MONOSPACE);
         logText.setTextIsSelectable(true);
         c.addView(logText);
         LinearLayout row = buttonRow();
-        row.addView(Ui.button(this, "Muat semula", v -> refreshLog()));
-        row.addView(Ui.button(this, "Log bridge", v -> showBridgeLog()));
-        row.addView(Ui.button(this, "Kosongkan", v -> {
-            L.clear();
-            logText.setText("(kosong)");
+        row.addView(Ui.button(this, t(R.string.action_refresh), v -> refreshLog()));
+        row.addView(Ui.button(this, t(R.string.action_bridge_log), v -> showBridgeLog()));
+        row.addView(Ui.button(this, t(R.string.action_copy), v -> {
+            copy("SplitScreenX log", L.dump());
+            toast(t(R.string.copied));
         }));
-        row.addView(Ui.button(this, "Salin", v -> {
-            ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-            cm.setPrimaryClip(ClipData.newPlainText("SplitScreenX log", L.dump()));
-            Toast.makeText(this, "Log disalin.", Toast.LENGTH_SHORT).show();
+        row.addView(Ui.button(this, t(R.string.action_clear), v -> {
+            L.clear();
+            logText.setText(t(R.string.empty));
         }));
         c.addView(wrapScroll(row), topLp(8));
         return c;
@@ -644,7 +634,7 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
     private void showBridgeLog() {
         ISplitService s = ShellBridge.get().service();
         if (s == null) {
-            Toast.makeText(this, ShellBridge.describe(ShellBridge.get().state()), Toast.LENGTH_LONG).show();
+            toast(ShellBridge.describe(this, ShellBridge.get().state()));
             return;
         }
         ShellBridge.IO.execute(() -> {
@@ -652,9 +642,9 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
             try {
                 r = s.log();
             } catch (Exception e) {
-                r = "Gagal: " + e;
+                r = String.valueOf(e);
             }
-            final String text = r == null || r.isEmpty() ? "(kosong)" : r;
+            final String text = r == null || r.isEmpty() ? t(R.string.empty) : r;
             main.post(() -> {
                 if (isFinishing()) return;
                 TextView tv = Ui.text(this, text, 11, Ui.TEXT);
@@ -664,23 +654,19 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
                 tv.setPadding(p, p, p, p);
                 ScrollView sv = new ScrollView(this);
                 sv.addView(tv);
-                new AlertDialog.Builder(this).setTitle("Log bridge (Shizuku)").setView(sv)
-                        .setPositiveButton("Salin", (d, w) -> {
-                            ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-                            cm.setPrimaryClip(ClipData.newPlainText("SplitScreenX bridge log", text));
-                        })
-                        .setNegativeButton("Tutup", null).show();
+                new AlertDialog.Builder(this).setTitle(t(R.string.bridge_log_title)).setView(sv)
+                        .setPositiveButton(t(R.string.action_copy), (d, w) -> copy("SplitScreenX bridge log", text))
+                        .setNegativeButton(t(R.string.action_close), null).show();
             });
         });
     }
 
     private void refreshLog() {
-        String d = L.dump();
-        String[] lines = d.split("\n");
+        String[] lines = L.dump().split("\n");
         int from = Math.max(0, lines.length - 60);
         StringBuilder sb = new StringBuilder();
         for (int i = from; i < lines.length; i++) sb.append(lines[i]).append('\n');
-        logText.setText(sb.length() == 0 ? "(kosong)" : sb.toString());
+        logText.setText(sb.toString().trim().isEmpty() ? t(R.string.empty) : sb.toString());
     }
 
     // ------------------------------------------------------------------ helpers
@@ -691,10 +677,8 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
         int p = Ui.dp(this, 14);
         c.setPadding(p, p, p, p);
         c.setBackground(Ui.rounded(Ui.CARD, Ui.dp(this, 16), Ui.CARD_STROKE, Ui.dp(this, 1)));
-        TextView t = Ui.title(this, title, 17);
-        c.addView(t, new LinearLayout.LayoutParams(-1, -2));
-        View spacer = new View(this);
-        c.addView(spacer, new LinearLayout.LayoutParams(1, Ui.dp(this, 8)));
+        c.addView(Ui.title(this, title, 17), new LinearLayout.LayoutParams(-1, -2));
+        c.addView(new View(this), new LinearLayout.LayoutParams(1, Ui.dp(this, 8)));
         return c;
     }
 
@@ -710,7 +694,7 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
     }
 
     private View wrapScroll(LinearLayout row) {
-        android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(this);
+        HorizontalScrollView hs = new HorizontalScrollView(this);
         hs.setHorizontalScrollBarEnabled(false);
         hs.addView(row);
         return hs;
@@ -742,16 +726,21 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
         if (i != null) startActivity(i);
     }
 
-    @SuppressWarnings("deprecation")
-    private String installerOf(String pkg) {
+    private void openAppInfo(String pkg) {
         try {
-            PackageManager pm = getPackageManager();
-            if (android.os.Build.VERSION.SDK_INT >= 30) {
-                return pm.getInstallSourceInfo(pkg).getInstallingPackageName();
-            }
-            return pm.getInstallerPackageName(pkg);
+            startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    android.net.Uri.parse("package:" + pkg)));
         } catch (Exception e) {
-            return null;
+            toast(String.valueOf(e));
         }
+    }
+
+    private void copy(String label, String text) {
+        ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        if (cm != null) cm.setPrimaryClip(ClipData.newPlainText(label, text));
+    }
+
+    private void toast(String s) {
+        Toast.makeText(this, s, Toast.LENGTH_LONG).show();
     }
 }

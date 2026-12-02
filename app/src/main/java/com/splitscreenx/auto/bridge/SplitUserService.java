@@ -456,8 +456,10 @@ public class SplitUserService extends ISplitService.Stub {
         String top = topPackage(displayId);
         if ("?".equals(top)) return "OK:unverified";
         if (!top.isEmpty()) return "OK:started:" + top; // e.g. a trampoline / login activity of another package
-        if (taskElsewhere(pkg, displayId, uid) >= 0) return "WARN:" + pkg + " terbuka di skrin telefon, bukan di panel";
-        return "WARN:" + pkg + " lambat dibuka / tidak muncul";
+        // Codes, translated by the app: WARN:ELSEWHERE = opened on the phone screen instead,
+        // WARN:NOT_SHOWN = nothing appeared (slow start / app refused the display).
+        if (taskElsewhere(pkg, displayId, uid) >= 0) return "WARN:ELSEWHERE";
+        return "WARN:NOT_SHOWN";
     }
 
     private String amStart(int displayId, String component, String user) {
@@ -465,7 +467,7 @@ public class SplitUserService extends ISplitService.Stub {
                 "--display", String.valueOf(displayId), "--windowingMode", "1",
                 "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER",
                 "-f", "0x10200000", "-n", component));
-        return exec(cmd.toArray(new String[0]));
+        return execTimeout(15, cmd.toArray(new String[0]));
     }
 
     private boolean waitForTop(int displayId, String pkg, long timeoutMs) {
@@ -474,7 +476,7 @@ public class SplitUserService extends ISplitService.Stub {
             String top = topPackage(displayId);
             if (pkg.equals(top)) return true;
             if ("?".equals(top)) return false;
-            SystemClock.sleep(150);
+            SystemClock.sleep(250);
         }
         return false;
     }
@@ -502,7 +504,9 @@ public class SplitUserService extends ISplitService.Stub {
             List<Integer> managed = displayIds();
             for (Object info : rootTasks()) {
                 int d = intField(info, "displayId", -1);
-                if (d == targetDisplay || managed.contains(d)) continue;
+                // Only take tasks from the phone's main display: never from a foldable's cover
+                // screen, Samsung DeX, another app's virtual display or our other pane.
+                if (d != 0 || d == targetDisplay || managed.contains(d)) continue;
                 if (!taskBelongsTo(info, pkg)) continue;
                 // a clone in Dual apps / work profile has the same package name: match the user too
                 int taskUser = intField(info, "userId", -1);
@@ -529,6 +533,12 @@ public class SplitUserService extends ISplitService.Stub {
             }
             m.invoke(atm, id, targetDisplay);
             log("I", "moved task " + id + " (" + pkg + ") to display " + targetDisplay);
+            // Samsung pop-up view / Xiaomi floating windows keep their freeform size otherwise.
+            try {
+                atm.getClass().getMethod("setTaskWindowingMode", int.class, int.class, boolean.class)
+                        .invoke(atm, id, 1 /* WINDOWING_MODE_FULLSCREEN */, true);
+            } catch (Throwable ignored) {
+            }
             return true;
         } catch (Throwable t) {
             log("W", "moveExistingTask " + pkg + ": " + unwrap(t));
@@ -657,17 +667,35 @@ public class SplitUserService extends ISplitService.Stub {
         }
     }
 
-    // ---------------------------------------------------------------- install update from stream
+    // ---------------------------------------------------------------- install as Play Store
 
-    @Override
-    public String installApk(android.os.ParcelFileDescriptor apk, long size) {
-        if (apk == null || size <= 0 || size > 512L * 1024 * 1024) return "ERR:invalid apk";
+    /** pm install with installer = Play Store; tries newer flags first, older ones if unknown. */
+    private static String pmInstallAsStore(String path) {
         String[][] variants = {
                 {"--install-reason", "0", "--package-source", "2"},
                 {"--install-reason", "0", "--pkg-source", "2"},
                 {"--install-reason", "0"},
                 {},
         };
+        String out = "";
+        for (String[] extra : variants) {
+            List<String> cmd = new ArrayList<>(Arrays.asList("/system/bin/pm", "install", "-r", "-i", "com.android.vending"));
+            cmd.addAll(Arrays.asList(extra));
+            cmd.add(path);
+            out = execTimeout(180, cmd.toArray(new String[0])).trim();
+            log("I", "pm install " + Arrays.toString(extra) + " -> " + out.replace('\n', ' '));
+            if (out.contains("Success")) return "OK:" + String.join(" ", extra);
+            String low = out.toLowerCase(Locale.ROOT);
+            boolean optionProblem = low.contains("unknown option") || low.contains("unknown argument")
+                    || low.contains("illegal") || low.contains("invalid option");
+            if (!optionProblem) break;
+        }
+        return "ERR:" + out;
+    }
+
+    @Override
+    public String installApk(android.os.ParcelFileDescriptor apk, long size) {
+        if (apk == null || size <= 0 || size > 512L * 1024 * 1024) return "ERR:invalid apk";
         // copy once to a shell-owned temp file, then reuse it for every pm variant
         String tmp = "/data/local/tmp/splitx-update.apk";
         try (java.io.InputStream in = new android.os.ParcelFileDescriptor.AutoCloseInputStream(apk);
@@ -683,25 +711,12 @@ public class SplitUserService extends ISplitService.Stub {
         } catch (Throwable t) {
             return "ERR:copy failed: " + t;
         }
-        String out = "";
         try {
-            for (String[] extra : variants) {
-                List<String> cmd = new ArrayList<>(Arrays.asList("/system/bin/pm", "install", "-r", "-i", "com.android.vending"));
-                cmd.addAll(Arrays.asList(extra));
-                cmd.add(tmp);
-                out = exec(cmd.toArray(new String[0])).trim();
-                log("I", "pm install update " + Arrays.toString(extra) + " -> " + out.replace('\n', ' '));
-                if (out.contains("Success")) return "OK:" + String.join(" ", extra);
-                String low = out.toLowerCase(Locale.ROOT);
-                if (!(low.contains("unknown option") || low.contains("unknown argument") || low.contains("illegal"))) break;
-            }
+            return pmInstallAsStore(tmp);
         } finally {
             exec("/system/bin/rm", "-f", tmp);
         }
-        return "ERR:" + out;
     }
-
-    // ---------------------------------------------------------------- self re-install
 
     @Override
     public String reinstallAsStore(String packageName, String apkPath) {
@@ -711,35 +726,14 @@ public class SplitUserService extends ISplitService.Stub {
         }
         String where = exec("/system/bin/pm", "path", packageName);
         if (!where.contains(apkPath)) return "ERR:apk does not belong to " + packageName;
-
         String tmp = "/data/local/tmp/splitx-reinstall.apk";
         String cp = exec("/system/bin/cp", apkPath, tmp);
         String src = cp.trim().isEmpty() ? tmp : apkPath;
-        String[][] variants = {
-                {"--install-reason", "0", "--package-source", "2"},
-                {"--install-reason", "0", "--pkg-source", "2"},
-                {"--install-reason", "0"},
-                {},
-        };
-        String out = "";
         try {
-            for (String[] extra : variants) {
-                List<String> cmd = new ArrayList<>(Arrays.asList("/system/bin/pm", "install", "-r", "-i", "com.android.vending"));
-                cmd.addAll(Arrays.asList(extra));
-                cmd.add(src);
-                out = exec(cmd.toArray(new String[0])).trim();
-                log("I", "pm install " + Arrays.toString(extra) + " -> " + out.replace('\n', ' '));
-                if (out.contains("Success")) return "OK:" + String.join(" ", extra);
-                String low = out.toLowerCase(Locale.ROOT);
-                if (!(low.contains("unknown option") || low.contains("unknown argument") || low.contains("illegal")
-                        || low.contains("invalid"))) {
-                    break;
-                }
-            }
+            return pmInstallAsStore(src);
         } finally {
             if (src.equals(tmp)) exec("/system/bin/rm", "-f", tmp);
         }
-        return "ERR:" + out;
     }
 
     // ---------------------------------------------------------------- input
@@ -793,6 +787,10 @@ public class SplitUserService extends ISplitService.Stub {
     // ---------------------------------------------------------------- helpers
 
     private static String exec(String... cmd) {
+        return execTimeout(20, cmd);
+    }
+
+    private static String execTimeout(int seconds, String... cmd) {
         try {
             java.lang.Process p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
             StringBuilder sb = new StringBuilder();
@@ -808,7 +806,7 @@ public class SplitUserService extends ISplitService.Stub {
                 }
             });
             reader.start();
-            if (!p.waitFor(60, TimeUnit.SECONDS)) {
+            if (!p.waitFor(seconds, TimeUnit.SECONDS)) {
                 p.destroyForcibly();
                 return "Error: timeout running " + cmd[0] + " " + (cmd.length > 1 ? cmd[1] : "");
             }
@@ -821,16 +819,28 @@ public class SplitUserService extends ISplitService.Stub {
         }
     }
 
+    private static final java.util.concurrent.ConcurrentHashMap<String, Object> FIELDS =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private static final Object NO_FIELD = new Object();
+
+    /** Field lookup with a cache: task info objects are inspected on every poll. */
     private static Object field(Object o, String name) throws IllegalAccessException {
-        for (Class<?> c = o.getClass(); c != null; c = c.getSuperclass()) {
-            try {
-                Field f = c.getDeclaredField(name);
-                f.setAccessible(true);
-                return f.get(o);
-            } catch (NoSuchFieldException ignored) {
+        String key = o.getClass().getName() + '#' + name;
+        Object f = FIELDS.get(key);
+        if (f == null) {
+            f = NO_FIELD;
+            for (Class<?> c = o.getClass(); c != null; c = c.getSuperclass()) {
+                try {
+                    Field fd = c.getDeclaredField(name);
+                    fd.setAccessible(true);
+                    f = fd;
+                    break;
+                } catch (NoSuchFieldException ignored) {
+                }
             }
+            FIELDS.put(key, f);
         }
-        return null;
+        return f == NO_FIELD ? null : ((Field) f).get(o);
     }
 
     private static int intField(Object o, String name, int def) {

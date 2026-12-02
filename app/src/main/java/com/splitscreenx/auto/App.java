@@ -25,6 +25,7 @@ public class App extends Application {
         L.i("SplitScreenX " + BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ") on "
                 + Build.MANUFACTURER + " " + Build.MODEL + ", Android " + Build.VERSION.RELEASE
                 + " (API " + Build.VERSION.SDK_INT + ")");
+        Thermal.startLogging(this);
         ShellBridge.get().start();
     }
 }

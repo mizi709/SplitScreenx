@@ -1,7 +1,8 @@
 package com.splitscreenx.auto.ui;
 
+import android.content.ComponentName;
 import android.content.Context;
-import android.graphics.Color;
+import android.content.Intent;
 import android.graphics.Matrix;
 import android.graphics.Outline;
 import android.graphics.SurfaceTexture;
@@ -27,20 +28,24 @@ import android.widget.TextView;
 import com.splitscreenx.auto.AppList;
 import com.splitscreenx.auto.L;
 import com.splitscreenx.auto.Prefs;
+import com.splitscreenx.auto.R;
+import com.splitscreenx.auto.Tr;
 import com.splitscreenx.auto.bridge.ISplitService;
 import com.splitscreenx.auto.bridge.ShellBridge;
 
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 
 /**
  * One split pane: a TextureView whose Surface is handed to a trusted virtual display owned by
  * the Shizuku bridge. The target app runs on that display; touches on the TextureView are mapped
  * to display coordinates and injected as real MotionEvents.
  *
- * Resize strategy (taken from AACast's ResizeCoordinator idea): while the divider is dragged the
- * last frame is only scaled with a fit transform; the virtual display is resized once on release,
- * so the hosted app relayouts once instead of every frame.
+ * Resize strategy: while the divider is dragged the last frame is only scaled with a fit
+ * transform; the virtual display is resized once on release, so the hosted app relayouts once.
+ * Its density follows a stable reference length (the pane's cross-axis), so moving the divider
+ * never changes the density (= no activity recreation in the hosted app).
  */
 public class PaneView extends FrameLayout implements TextureView.SurfaceTextureListener, ShellBridge.Listener {
 
@@ -52,6 +57,7 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
 
     private static final long POLL_MS = 5000;
     private static final long CLOSED_GRACE_MS = 5000;
+    private static final int MAX_POINTERS = 10;
 
     public final int slot;
     private final Prefs prefs;
@@ -74,6 +80,8 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
     private SurfaceTexture surfaceTexture;
     private int displayId = -1;
     private int vdW, vdH, dpi;
+    private int densityRefPx;
+    private int sessionPerf = Prefs.PERF_BALANCED;
     private String component;
     /** Android user of the target app (-1 = ours). Clones in Dual apps / work profile use theirs. */
     private int targetUser = -1;
@@ -91,6 +99,13 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
     private boolean hidden;
     private int framesSinceResize;
 
+    // touch forwarding state (reused objects: no allocation per touch event)
+    private final MotionEvent.PointerProperties[] props = new MotionEvent.PointerProperties[MAX_POINTERS];
+    private final MotionEvent.PointerCoords[] coords = new MotionEvent.PointerCoords[MAX_POINTERS];
+    private boolean gestureActive;
+    private long gestureDownTime;
+    private float lastX, lastY;
+
     private final Runnable commitResize = this::commitResize;
     private final Runnable resetTransform = this::doResetTransform;
     private final Runnable poll = this::poll;
@@ -104,7 +119,11 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
             t.setDaemon(true);
             return t;
         });
-        setBackgroundColor(Color.BLACK);
+        for (int i = 0; i < MAX_POINTERS; i++) {
+            props[i] = new MotionEvent.PointerProperties();
+            coords[i] = new MotionEvent.PointerCoords();
+        }
+        // No background: the opaque TextureView covers the pane (avoids a full-pane overdraw per frame).
         final float radius = Ui.dp(context, 14);
         setOutlineProvider(new ViewOutlineProvider() {
             @Override
@@ -152,7 +171,15 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
         addView(overlay, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
         component = prefs.component(slot);
         targetUser = prefs.user(slot);
-        showOverlay("Memulakan…", null, null, null, null);
+        showOverlay(t(R.string.pane_starting), null, null, null, false);
+    }
+
+    private String t(int id) {
+        return Tr.s(getContext(), id);
+    }
+
+    private String t(int id, Object... args) {
+        return Tr.s(getContext(), id, args);
     }
 
     public void setHost(Host host) {
@@ -164,9 +191,7 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
     }
 
     public String label() {
-        String l = AppList.label(getContext(), component);
-        if (targetUser >= 0) l = l.replace(" (tidak dipasang)", "") + " [" + AppList.profileName(null, targetUser) + "]";
-        return l;
+        return AppList.targetLabel(getContext(), component, targetUser);
     }
 
     public int targetUser() {
@@ -177,6 +202,18 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
         return displayId > 0;
     }
 
+    public boolean isTestPattern() {
+        return component != null && component.endsWith(com.splitscreenx.auto.TestPatternActivity.class.getName());
+    }
+
+    /**
+     * Stable length the density is derived from (pane height in a side-by-side split, pane width
+     * in a stacked split). Set by the layout before the pane is measured.
+     */
+    public void setDensityReference(int px) {
+        densityRefPx = px;
+    }
+
     // ------------------------------------------------------------------ lifecycle
 
     public void onHostResume() {
@@ -185,12 +222,12 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
         bridge.addListener(this);
         bridge.evaluate();
         ensureSession();
-        main.removeCallbacks(poll);
-        main.postDelayed(poll, POLL_MS);
+        schedulePoll();
     }
 
     public void onHostPause() {
         active = false;
+        cancelGesture();
         main.removeCallbacks(poll);
     }
 
@@ -201,7 +238,12 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
         active = false;
         generation++;
         bridge.removeListener(this);
-        main.removeCallbacksAndMessages(null);
+        // Only our own timers: a pending onDisplayCreated must still run so it can release an
+        // orphan display created while we were shutting down.
+        main.removeCallbacks(poll);
+        main.removeCallbacks(commitResize);
+        main.removeCallbacks(resetTransform);
+        cancelGesture();
         final int id = displayId;
         displayId = -1;
         if (id > 0) {
@@ -225,6 +267,7 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
             displayId = -1;
             creating = false;
             launching = false;
+            gestureActive = false;
             generation++;
             showBridgeState(state);
         } else {
@@ -274,6 +317,20 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
 
     // ------------------------------------------------------------------ session
 
+    /** The saved activity may have been renamed by an app update: fall back to its launcher entry. */
+    private String resolveComponent() {
+        if (component == null || targetUser >= 0 || AppList.isInstalled(getContext(), component)) return component;
+        ComponentName cn = ComponentName.unflattenFromString(component);
+        if (cn == null) return null;
+        Intent li = getContext().getPackageManager().getLaunchIntentForPackage(cn.getPackageName());
+        if (li == null || li.getComponent() == null) return null;
+        String fixed = li.getComponent().flattenToShortString();
+        L.i("Pane " + slot + ": " + component + " no longer exists, using " + fixed);
+        component = fixed;
+        if (!isTestPattern()) prefs.setTarget(slot, fixed, targetUser);
+        return fixed;
+    }
+
     private void ensureSession() {
         if (released) return;
         ShellBridge.State st = bridge.state();
@@ -281,17 +338,17 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
             showBridgeState(st);
             return;
         }
-        if (component == null || (targetUser < 0 && !AppList.isInstalled(getContext(), component))) {
-            showOverlay(component == null ? "Belum ada app untuk panel ini." : label() + "\ntidak dipasang.",
-                    null, "Pilih app", () -> {
-                        if (host != null) host.onPaneRequestPicker(this);
-                    }, null);
+        if (component == null || resolveComponent() == null) {
+            showOverlay(component == null ? t(R.string.pane_no_app) : t(R.string.pane_not_installed, label()),
+                    null, t(R.string.action_pick_app), this::requestPicker, false);
             return;
         }
         if (surface == null || displayId > 0 || creating) return;
         int w = texture.getWidth(), h = texture.getHeight();
         if (w < 2 || h < 2) return;
 
+        sessionPerf = prefs.effectivePerfMode(getContext());
+        if (sessionPerf != prefs.perfMode()) L.i("Pane " + slot + ": phone is hot, using the cool preset");
         computeSize(w, h, true);
         creating = true;
         final int gen = generation;
@@ -300,14 +357,12 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
         final int w0 = vdW, h0 = vdH, dpi0 = dpi;
         int opts = (prefs.imeOnCar() ? ISplitService.DISPLAY_OPT_IME_LOCAL : 0)
                 | (prefs.closeOnExit() ? ISplitService.DISPLAY_OPT_DESTROY_ON_RELEASE : 0)
-                | (prefs.perfMode() != Prefs.PERF_MAX ? ISplitService.DISPLAY_OPT_FPS_30 : 0);
+                | (sessionPerf != Prefs.PERF_MAX ? ISplitService.DISPLAY_OPT_FPS_30 : 0);
         final boolean hideCarMode = prefs.hideCarMode();
-        showOverlay("Membuka " + label() + "…", AppList.icon(getContext(), component), null, null, null);
+        showOverlay(t(R.string.pane_opening, label()), AppList.icon(getContext(), component), null, null, false);
         run(() -> {
             String r;
             try {
-                // Before the app starts: with car mode on, Waze / YT Auto & co. show an Android
-                // Auto "companion" UI (no map, no video) instead of their normal phone UI.
                 if (hideCarMode && svc != null) hideCarMode(svc);
                 r = svc == null ? "ERR:bridge not ready"
                         : svc.createDisplay("SplitScreenX-" + slot, s, w0, h0, dpi0, opts, bridge.clientToken());
@@ -360,11 +415,13 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
         }
         if (id <= 0) {
             L.w("Pane " + slot + ": createDisplay failed: " + result);
-            showOverlay("Gagal cipta paparan maya:\n" + shorten(result), null, "Cuba lagi", this::ensureSession, null);
+            showOverlay(t(R.string.pane_display_failed, shorten(result)), null, t(R.string.action_retry),
+                    this::ensureSession, false);
             return;
         }
         displayId = id;
-        L.i("Pane " + slot + ": display " + id + " " + vdW + "x" + vdH + "@" + dpi + " (" + result + ")");
+        L.i("Pane " + slot + ": display " + id + " " + vdW + "x" + vdH + "@" + dpi + " perf=" + sessionPerf
+                + " (" + result + ")");
         if (surface == null || hidden) {
             // surface vanished meanwhile / pane hidden; keep the display running headless
             setRemoteSurface(null);
@@ -380,6 +437,7 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
             pendingForce |= forceStop;
             return;
         }
+        cancelGesture();
         launching = true;
         closedOverlay = false;
         final int gen = generation;
@@ -391,7 +449,7 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
         int opts = own ? 0 : (prefs.moveExisting() ? ISplitService.LAUNCH_OPT_MOVE_EXISTING : 0)
                 | (forceStop ? ISplitService.LAUNCH_OPT_FORCE_STOP : 0)
                 | (prefs.autoForce() ? ISplitService.LAUNCH_OPT_AUTO_FORCE : 0);
-        showOverlay("Membuka " + label() + "…", AppList.icon(getContext(), comp), null, null, null);
+        showOverlay(t(R.string.pane_opening, label()), AppList.icon(getContext(), comp), null, null, false);
         run(() -> {
             String r;
             try {
@@ -400,36 +458,45 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
                 r = "ERR:" + e;
             }
             final String result = r;
-            main.post(() -> {
-                if (gen != generation || released) return;
-                launching = false;
-                launchedAt = SystemClock.uptimeMillis();
-                L.i("Pane " + slot + ": launch " + comp + " -> " + result);
-                if (pendingLaunch) {
-                    boolean f = pendingForce;
-                    pendingLaunch = false;
-                    pendingForce = false;
-                    launchCurrent(f);
-                    return;
-                }
-                if (result.startsWith("OK")) {
-                    hideOverlay();
-                } else if (result.startsWith("WARN")) {
-                    showOverlay(label() + " tidak muncul di panel ini.\n" + shorten(result),
-                            AppList.icon(getContext(), comp), "Paksa buka semula", () -> launchCurrent(true),
-                            "Tukar app");
-                } else {
-                    showOverlay("Gagal buka " + label() + ":\n" + shorten(result), AppList.icon(getContext(), comp),
-                            "Cuba lagi", () -> launchCurrent(false), "Tukar app");
-                }
-            });
+            main.post(() -> onLaunched(gen, comp, result));
         });
+    }
+
+    private void onLaunched(int gen, String comp, String result) {
+        if (gen != generation || released) return;
+        launching = false;
+        launchedAt = SystemClock.uptimeMillis();
+        L.i("Pane " + slot + ": launch " + comp + " -> " + result);
+        if (pendingLaunch) {
+            boolean f = pendingForce;
+            pendingLaunch = false;
+            pendingForce = false;
+            launchCurrent(f);
+            return;
+        }
+        Drawable icon = AppList.icon(getContext(), comp);
+        if (result.startsWith("OK")) {
+            hideOverlay();
+        } else if (result.startsWith("WARN")) {
+            String why = result.contains("ELSEWHERE") ? t(R.string.pane_warn_elsewhere) : t(R.string.pane_warn_not_shown);
+            showOverlay(t(R.string.pane_not_shown, label()) + "\n" + why, icon, t(R.string.action_force_reopen),
+                    () -> launchCurrent(true), true);
+        } else {
+            showOverlay(t(R.string.pane_launch_failed, label(), shorten(result)), icon, t(R.string.action_retry),
+                    () -> launchCurrent(false), true);
+        }
+    }
+
+    private void schedulePoll() {
+        main.removeCallbacks(poll);
+        if (active && !released) main.postDelayed(poll, POLL_MS);
     }
 
     private void poll() {
         if (!active || released) return;
-        main.postDelayed(poll, POLL_MS);
-        if (displayId <= 0 || launching || creating) return;
+        schedulePoll();
+        // Nothing to watch while hidden / busy; avoids needless binder + system_server work.
+        if (hidden || displayId <= 0 || launching || creating) return;
         final int gen = generation;
         final int id = displayId;
         final ISplitService svc = bridge.service();
@@ -441,15 +508,15 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
             } catch (Exception e) {
                 return;
             }
-            final String t = top;
+            final String tp = top;
             main.post(() -> {
                 if (gen != generation || released || launching || displayId != id) return;
-                if (t == null || "?".equals(t)) return;
-                if (t.isEmpty()) {
+                if (tp == null || "?".equals(tp)) return;
+                if (tp.isEmpty()) {
                     if (!closedOverlay && SystemClock.uptimeMillis() - launchedAt > CLOSED_GRACE_MS) {
                         closedOverlay = true;
-                        showOverlay(label() + " telah ditutup.", AppList.icon(getContext(), component),
-                                "Buka semula", () -> launchCurrent(false), "Tukar app");
+                        showOverlay(t(R.string.pane_closed, label()), AppList.icon(getContext(), component),
+                                t(R.string.action_reopen), () -> launchCurrent(false), true);
                     }
                 } else if (closedOverlay) {
                     closedOverlay = false;
@@ -462,20 +529,21 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
     // ------------------------------------------------------------------ sizing
 
     private void computeSize(int viewW, int viewH, boolean fresh) {
-        float res = prefs.effectiveResolution();
+        float res = prefs.effectiveResolution(sessionPerf);
         int newW = Math.max(16, Math.round(viewW * res));
         int newH = Math.max(16, Math.round(viewH * res));
-        // Density follows the pane height, which does not change when the divider moves, so the
-        // hosted app never gets a density change (= activity recreation) while resizing.
-        if (fresh || dpi <= 0 || Math.abs(newH - vdH) > vdH * 0.15f) {
-            dpi = Math.max(72, Math.min(640, Math.round(newH / 3f * prefs.density(slot))));
-        }
+        int ref = Math.max(16, Math.round((densityRefPx > 0 ? densityRefPx : viewH) * res));
+        int wantDpi = Math.max(72, Math.min(640, Math.round(ref / 3f * prefs.density(slot))));
+        // Only re-derive the density when the reference really changed (rotation, other car
+        // screen): a density change recreates most apps' activities.
+        if (fresh || dpi <= 0 || Math.abs(wantDpi - dpi) > dpi * 0.15f) dpi = wantDpi;
         vdW = newW;
         vdH = newH;
     }
 
     public void beginResize() {
         resizing = true;
+        cancelGesture();
         main.removeCallbacks(commitResize);
     }
 
@@ -576,6 +644,7 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
 
     @Override
     public boolean onSurfaceTextureDestroyed(SurfaceTexture st) {
+        cancelGesture();
         final Surface old = surface;
         surface = null;
         surfaceTexture = null;
@@ -616,15 +685,16 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
     }
 
     private void forward(MotionEvent ev) {
+        int action = ev.getActionMasked();
         ISplitService svc = bridge.service();
         if (svc == null || displayId <= 0 || resizing || pendingTransformReset) return;
+        // a gesture that started while input was blocked must not arrive half-way through
+        if (!gestureActive && action != MotionEvent.ACTION_DOWN) return;
         int w = texture.getWidth(), h = texture.getHeight();
         if (w <= 0 || h <= 0 || vdW <= 0 || vdH <= 0) return;
         float sx = (float) vdW / w, sy = (float) vdH / h;
-        int n = ev.getPointerCount();
-        MotionEvent.PointerProperties[] props = new MotionEvent.PointerProperties[n];
+        int n = Math.min(ev.getPointerCount(), MAX_POINTERS);
         for (int i = 0; i < n; i++) {
-            props[i] = new MotionEvent.PointerProperties();
             ev.getPointerProperties(i, props[i]);
             props[i].toolType = MotionEvent.TOOL_TYPE_FINGER;
         }
@@ -632,9 +702,7 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
         int hist = ev.getHistorySize();
         MotionEvent m = null;
         for (int hi = 0; hi <= hist; hi++) {
-            MotionEvent.PointerCoords[] coords = new MotionEvent.PointerCoords[n];
             for (int i = 0; i < n; i++) {
-                coords[i] = new MotionEvent.PointerCoords();
                 if (hi < hist) ev.getHistoricalPointerCoords(i, hi, coords[i]);
                 else ev.getPointerCoords(i, coords[i]);
                 coords[i].x = clamp(coords[i].x * sx, vdW - 1);
@@ -642,13 +710,21 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
                 if (coords[i].pressure <= 0f) coords[i].pressure = 1f;
                 if (coords[i].size <= 0f) coords[i].size = 1f;
             }
-            long t = hi < hist ? ev.getHistoricalEventTime(hi) : ev.getEventTime();
+            long tm = hi < hist ? ev.getHistoricalEventTime(hi) : ev.getEventTime();
             if (m == null) {
-                m = MotionEvent.obtain(ev.getDownTime(), t, ev.getAction(), n, props, coords,
+                m = MotionEvent.obtain(ev.getDownTime(), tm, ev.getAction(), n, props, coords,
                         ev.getMetaState(), 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0);
             } else {
-                m.addBatch(t, coords, ev.getMetaState());
+                m.addBatch(tm, coords, ev.getMetaState());
             }
+        }
+        lastX = coords[0].x;
+        lastY = coords[0].y;
+        if (action == MotionEvent.ACTION_DOWN) {
+            gestureActive = true;
+            gestureDownTime = ev.getDownTime();
+        } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            gestureActive = false;
         }
         try {
             svc.injectMotion(displayId, m);
@@ -659,10 +735,37 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
         }
     }
 
+    /**
+     * Ends a gesture that is still "down" in the hosted app (overlay shown, resize started, pane
+     * hidden...). Without it the app keeps a stuck virtual finger and ignores further taps.
+     */
+    private void cancelGesture() {
+        if (!gestureActive) return;
+        gestureActive = false;
+        ISplitService svc = bridge.service();
+        if (svc == null || displayId <= 0) return;
+        props[0].clear();
+        props[0].id = 0;
+        props[0].toolType = MotionEvent.TOOL_TYPE_FINGER;
+        coords[0].clear();
+        coords[0].x = lastX;
+        coords[0].y = lastY;
+        coords[0].pressure = 1f;
+        coords[0].size = 1f;
+        MotionEvent c = MotionEvent.obtain(gestureDownTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_CANCEL,
+                1, props, coords, 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0);
+        try {
+            svc.injectMotion(displayId, c);
+        } catch (Exception ignored) {
+        } finally {
+            c.recycle();
+        }
+    }
+
     private void run(Runnable r) {
         try {
             io.execute(r);
-        } catch (java.util.concurrent.RejectedExecutionException e) {
+        } catch (RejectedExecutionException e) {
             // pane already released: still run cleanup work (e.g. Surface release) off the UI thread
             ShellBridge.IO.execute(r);
         }
@@ -675,6 +778,7 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
     public void setHidden(boolean hide) {
         if (hidden == hide) return;
         hidden = hide;
+        if (hide) cancelGesture();
         if (displayId <= 0) return;
         if (hide) {
             setRemoteSurface(null);
@@ -690,17 +794,23 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
 
     // ------------------------------------------------------------------ overlay
 
+    private void requestPicker() {
+        if (host != null) host.onPaneRequestPicker(this);
+    }
+
     private void showBridgeState(ShellBridge.State st) {
+        String text = ShellBridge.describe(getContext(), st);
         if (st == ShellBridge.State.NEED_PERMISSION) {
-            showOverlay(ShellBridge.describe(st), null, "Minta kebenaran (lihat telefon)", bridge::requestPermission, null);
+            showOverlay(text, null, t(R.string.action_request_permission), bridge::requestPermission, false);
         } else if (st == ShellBridge.State.CONNECTING) {
-            showOverlay(ShellBridge.describe(st), null, null, null, null);
+            showOverlay(text, null, null, null, false);
         } else {
-            showOverlay(ShellBridge.describe(st), null, "Semak semula", bridge::evaluate, null);
+            showOverlay(text, null, t(R.string.action_recheck), bridge::evaluate, false);
         }
     }
 
-    private void showOverlay(String text, Drawable icon, String button, Runnable action, String pickerButton) {
+    private void showOverlay(String text, Drawable icon, String button, Runnable action, boolean pickerButton) {
+        cancelGesture();
         overlayText.setText(text);
         overlayIcon.setImageDrawable(icon);
         overlayIcon.setVisibility(icon != null ? View.VISIBLE : View.GONE);
@@ -711,11 +821,9 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
         } else {
             overlayButton.setVisibility(View.GONE);
         }
-        if (pickerButton != null) {
-            overlayButton2.setText(pickerButton);
-            overlayButton2.setOnClickListener(v -> {
-                if (host != null) host.onPaneRequestPicker(this);
-            });
+        if (pickerButton) {
+            overlayButton2.setText(t(R.string.action_change_app));
+            overlayButton2.setOnClickListener(v -> requestPicker());
             overlayButton2.setVisibility(View.VISIBLE);
         } else {
             overlayButton2.setVisibility(View.GONE);

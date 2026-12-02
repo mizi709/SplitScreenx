@@ -3,7 +3,10 @@ package com.splitscreenx.auto;
 import android.content.Context;
 import android.content.SharedPreferences;
 
-/** Persisted settings. Slot 0 = small pane (navigation), slot 1 = large pane (media). */
+/**
+ * Persisted settings. Slot 0 = small pane (navigation), slot 1 = large pane (media).
+ * Keys are kept stable across versions so updates never reset the user's setup.
+ */
 public final class Prefs {
     public static final int SLOT_NAV = 0;
     public static final int SLOT_MEDIA = 1;
@@ -12,11 +15,23 @@ public final class Prefs {
     public static final float MIN_FRACTION = 0.18f;
     public static final float MAX_FRACTION = 0.82f;
 
+    public static final int PERF_ECO = 0;      // 30 Hz, 75% resolution: coolest
+    public static final int PERF_BALANCED = 1; // 30 Hz, full resolution (Android Auto streams ~30 fps)
+    public static final int PERF_MAX = 2;      // display default rate (usually 60 Hz)
+
+    public static final String LANG_AUTO = "auto";
+    public static final String LANG_EN = "en";
+    public static final String LANG_MS = "ms";
+
+    private static volatile String languageCache;
+
     private final SharedPreferences sp;
 
     public Prefs(Context c) {
         sp = c.getApplicationContext().getSharedPreferences("splitx", Context.MODE_PRIVATE);
     }
+
+    // ------------------------------------------------------------------ apps
 
     public String component(int slot) {
         String v = sp.getString("comp_" + slot, null);
@@ -40,7 +55,9 @@ public final class Prefs {
         return sp.getInt("user_" + slot, -1);
     }
 
-    /** Navigation pane on the left (true, like the reference screenshot) or right. */
+    // ------------------------------------------------------------------ layout
+
+    /** Navigation pane first: left in a side-by-side split, top in a stacked (portrait) split. */
     public boolean navOnLeft() {
         return sp.getBoolean("nav_left", true);
     }
@@ -49,7 +66,7 @@ public final class Prefs {
         sp.edit().putBoolean("nav_left", v).apply();
     }
 
-    /** Fraction of the usable width given to the navigation pane. */
+    /** Fraction of the usable length given to the navigation pane. */
     public float navFraction() {
         return clamp(sp.getFloat("nav_fraction", DEFAULT_NAV_FRACTION));
     }
@@ -67,6 +84,8 @@ public final class Prefs {
         sp.edit().putFloat("density_" + slot, Math.max(0.5f, Math.min(2.0f, v))).apply();
     }
 
+    // ------------------------------------------------------------------ performance
+
     /** Render resolution multiplier (1.0 = native pixels of the car screen). */
     public float resolution() {
         return sp.getFloat("resolution", 1.0f);
@@ -75,6 +94,37 @@ public final class Prefs {
     public void setResolution(float v) {
         sp.edit().putFloat("resolution", Math.max(0.5f, Math.min(1.5f, v))).apply();
     }
+
+    public int perfMode() {
+        return sp.getInt("perf_mode", PERF_BALANCED);
+    }
+
+    public void setPerfMode(int m) {
+        sp.edit().putInt("perf_mode", Math.max(PERF_ECO, Math.min(PERF_MAX, m))).apply();
+    }
+
+    /** Switch new sessions to the cool preset automatically while the phone reports thermal stress. */
+    public boolean autoEco() {
+        return sp.getBoolean("auto_eco", true);
+    }
+
+    public void setAutoEco(boolean v) {
+        sp.edit().putBoolean("auto_eco", v).apply();
+    }
+
+    /** Preset actually used for a new display (user choice, downgraded to ECO when hot). */
+    public int effectivePerfMode(Context c) {
+        int m = perfMode();
+        if (autoEco() && Thermal.isHot(c)) return PERF_ECO;
+        return m;
+    }
+
+    /** Effective render scale = resolution slider x performance preset. */
+    public float effectiveResolution(int perfMode) {
+        return resolution() * (perfMode == PERF_ECO ? 0.75f : 1f);
+    }
+
+    // ------------------------------------------------------------------ behaviour
 
     public boolean imeOnCar() {
         return sp.getBoolean("ime_car", true);
@@ -110,15 +160,15 @@ public final class Prefs {
     }
 
     /**
-     * Turn the phone's car mode off while the split screen runs, so apps in the panes (Waze,
-     * YT Auto, …) show their normal phone UI (map / video) instead of an Android Auto companion UI.
+     * Turn the phone's car mode off before launching pane apps. Advanced option, default off:
+     * field logs showed Android Auto does not use car mode on current phones, so this rarely helps.
      */
     public boolean hideCarMode() {
-        return sp.getBoolean("hide_car_mode", true);
+        return sp.getBoolean("hide_car_mode_v2", false);
     }
 
     public void setHideCarMode(boolean v) {
-        sp.edit().putBoolean("hide_car_mode", v).apply();
+        sp.edit().putBoolean("hide_car_mode_v2", v).apply();
     }
 
     public long lastCarModeDisable() {
@@ -129,21 +179,21 @@ public final class Prefs {
         sp.edit().putLong("car_mode_disabled_at", System.currentTimeMillis()).apply();
     }
 
-    public static final int PERF_ECO = 0;      // 30 Hz, 75% resolution: coolest
-    public static final int PERF_BALANCED = 1; // 30 Hz, full resolution (Android Auto streams ~30 fps)
-    public static final int PERF_MAX = 2;      // display default rate (usually 60 Hz)
+    // ------------------------------------------------------------------ language / first run
 
-    public int perfMode() {
-        return sp.getInt("perf_mode", PERF_BALANCED);
+    public String language() {
+        String l = languageCache;
+        if (l == null) {
+            l = sp.getString("lang", LANG_AUTO);
+            languageCache = l;
+        }
+        return l;
     }
 
-    public void setPerfMode(int m) {
-        sp.edit().putInt("perf_mode", Math.max(PERF_ECO, Math.min(PERF_MAX, m))).apply();
-    }
-
-    /** Effective render scale = resolution slider x performance preset. */
-    public float effectiveResolution() {
-        return resolution() * (perfMode() == PERF_ECO ? 0.75f : 1f);
+    public void setLanguage(String lang) {
+        languageCache = lang;
+        sp.edit().putString("lang", lang).apply();
+        Tr.invalidate();
     }
 
     /** One-time acknowledgement that the user takes responsibility for use in the vehicle. */
@@ -153,6 +203,14 @@ public final class Prefs {
 
     public void setDisclaimerAccepted() {
         sp.edit().putBoolean("disclaimer_v1", true).apply();
+    }
+
+    public boolean flag(String key) {
+        return sp.getBoolean(key, false);
+    }
+
+    public void setFlag(String key) {
+        sp.edit().putBoolean(key, true).apply();
     }
 
     public static float clamp(float f) {

@@ -6,14 +6,19 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.graphics.drawable.Drawable;
+import android.os.SystemClock;
+
+import com.splitscreenx.auto.bridge.ISplitService;
+import com.splitscreenx.auto.bridge.ShellBridge;
 
 import java.text.Collator;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 
-/** Launchable apps, with navigation / media apps suggested first. */
+/** Launchable apps (this user + Dual apps / work-profile clones), navigation / media apps first. */
 public final class AppList {
 
     public static final List<String> NAV_PACKAGES = Arrays.asList(
@@ -28,19 +33,19 @@ public final class AppList {
             "com.google.android.apps.youtube.music", "app.revanced.android.apps.youtube.music",
             "com.spotify.music", "com.netflix.mediaclient", "com.mxtech.videoplayer.ad", "is.xyz.mpv");
 
+    /** App list reused for this long: opening the picker repeatedly no longer reloads icons / users. */
+    private static final long CACHE_MS = 120_000;
+
     public static final class Entry {
         public final String label;
         public final String component;
         public final String pkg;
         public final Drawable icon;
+        /** Lower = shown first; {@link Integer#MAX_VALUE} - 1 or more = not a suggested app. */
         public final int rank;
         /** Android user of the app: -1 = this user, else a Dual apps / work profile clone. */
         public final int user;
         public final String userName;
-
-        Entry(String label, String component, String pkg, Drawable icon, int rank) {
-            this(label, component, pkg, icon, rank, -1, null);
-        }
 
         Entry(String label, String component, String pkg, Drawable icon, int rank, int user, String userName) {
             this.label = label;
@@ -52,32 +57,62 @@ public final class AppList {
             this.userName = userName;
         }
 
-        public String displayLabel() {
-            return user >= 0 ? label + "  [" + profileName(userName, user) + "]" : label;
+        Entry withRank(int r) {
+            return new Entry(label, component, pkg, icon, r, user, userName);
+        }
+
+        public boolean suggested() {
+            return rank < Integer.MAX_VALUE - 1;
+        }
+
+        public String displayLabel(Context c) {
+            return user >= 0 ? label + "  [" + profileName(c, userName, user) + "]" : label;
         }
     }
+
+    private static List<Entry> cache;
+    private static long cacheTime;
 
     private AppList() {
     }
 
+    public static synchronized void invalidate() {
+        cache = null;
+    }
+
     /** Blocking; call off the main thread. */
     public static List<Entry> load(Context c, int slot) {
+        List<Entry> raw = loadRaw(c);
+        List<String> preferred = slot == Prefs.SLOT_NAV ? NAV_PACKAGES : MEDIA_PACKAGES;
+        List<Entry> out = new ArrayList<>(raw.size());
+        for (Entry e : raw) {
+            int idx = preferred.indexOf(e.pkg);
+            // clones first among suggested apps: they are the ones that keep their phone UI
+            int r = idx < 0 ? (e.user >= 0 ? Integer.MAX_VALUE - 1 : Integer.MAX_VALUE) : idx * 2 + (e.user >= 0 ? 0 : 1);
+            out.add(e.withRank(r));
+        }
+        Collator col = Collator.getInstance();
+        Collections.sort(out, (a, b) -> a.rank != b.rank ? Integer.compare(a.rank, b.rank) : col.compare(a.label, b.label));
+        return out;
+    }
+
+    private static synchronized List<Entry> loadRaw(Context c) {
+        long now = SystemClock.uptimeMillis();
+        if (cache != null && now - cacheTime < CACHE_MS) return cache;
         PackageManager pm = c.getPackageManager();
         Intent i = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
         List<ResolveInfo> ris = pm.queryIntentActivities(i, 0);
-        List<String> preferred = slot == Prefs.SLOT_NAV ? NAV_PACKAGES : MEDIA_PACKAGES;
         List<Entry> out = new ArrayList<>();
         for (ResolveInfo ri : ris) {
             String pkg = ri.activityInfo.packageName;
             if (pkg.equals(c.getPackageName())) continue;
             String label = String.valueOf(ri.loadLabel(pm));
             String comp = new ComponentName(pkg, ri.activityInfo.name).flattenToShortString();
-            int idx = preferred.indexOf(pkg);
-            out.add(new Entry(label, comp, pkg, ri.loadIcon(pm), idx >= 0 ? idx * 2 + 1 : Integer.MAX_VALUE));
+            out.add(new Entry(label, comp, pkg, ri.loadIcon(pm), Integer.MAX_VALUE, -1, null));
         }
-        // Clones in Dual apps / work profiles (listed by the Shizuku bridge). A clone cannot see the
+        // Clones in Dual apps / work profiles, listed by the Shizuku bridge. A clone cannot see the
         // Android Auto connection of the main user, so Waze & co. keep their normal phone UI there.
-        com.splitscreenx.auto.bridge.ISplitService svc = com.splitscreenx.auto.bridge.ShellBridge.get().service();
+        ISplitService svc = ShellBridge.get().service();
         if (svc != null) {
             try {
                 String list = svc.listOtherUserApps(android.os.Process.myUid() / 100000);
@@ -92,23 +127,23 @@ public final class AppList {
                     }
                     ComponentName cn = ComponentName.unflattenFromString(f[2]);
                     if (cn == null || cn.getPackageName().equals(c.getPackageName())) continue;
-                    int idx = preferred.indexOf(cn.getPackageName());
-                    out.add(new Entry(label(c, f[2]).replace(" (tidak dipasang)", ""), cn.flattenToShortString(),
-                            cn.getPackageName(), icon(c, f[2]), idx >= 0 ? idx * 2 : Integer.MAX_VALUE - 1, user, f[1]));
+                    String lbl = label(c, f[2]);
+                    out.add(new Entry(lbl != null ? lbl : cn.getPackageName(), cn.flattenToShortString(),
+                            cn.getPackageName(), icon(c, f[2]), Integer.MAX_VALUE, user, f[1]));
                 }
             } catch (Exception e) {
-                com.splitscreenx.auto.L.w("listOtherUserApps: " + e);
+                L.w("listOtherUserApps: " + e);
             }
         }
-        Collator col = Collator.getInstance();
-        Collections.sort(out, (a, b) -> a.rank != b.rank ? Integer.compare(a.rank, b.rank) : col.compare(a.label, b.label));
-        return out;
+        cache = Collections.unmodifiableList(out);
+        cacheTime = now;
+        return cache;
     }
 
-    public static String profileName(String userName, int user) {
+    public static String profileName(Context c, String userName, int user) {
         String n = userName == null ? "" : userName.trim();
-        if (user == 999 || n.toLowerCase(java.util.Locale.ROOT).contains("xspace")) return "Dual apps";
-        return (n.isEmpty() ? "Profil" : n) + " #" + user;
+        if (user == 999 || n.toLowerCase(Locale.ROOT).contains("xspace")) return Tr.s(c, R.string.profile_dual_apps);
+        return Tr.s(c, R.string.profile_generic, n.isEmpty() ? Tr.s(c, R.string.profile_word) : n, user);
     }
 
     public static String defaultComponent(Context c, int slot) {
@@ -121,9 +156,10 @@ public final class AppList {
         return null;
     }
 
+    /** @return the app label, or null if this user does not have the app installed. */
     public static String label(Context c, String component) {
         ComponentName cn = component == null ? null : ComponentName.unflattenFromString(component);
-        if (cn == null) return "(tiada)";
+        if (cn == null) return null;
         PackageManager pm = c.getPackageManager();
         try {
             return String.valueOf(pm.getActivityInfo(cn, 0).loadLabel(pm));
@@ -131,9 +167,20 @@ public final class AppList {
             try {
                 return String.valueOf(pm.getApplicationLabel(pm.getApplicationInfo(cn.getPackageName(), 0)));
             } catch (PackageManager.NameNotFoundException e2) {
-                return cn.getPackageName() + " (tidak dipasang)";
+                return null;
             }
         }
+    }
+
+    /** Human label for a pane target, including the profile tag for clones. */
+    public static String targetLabel(Context c, String component, int user) {
+        if (component == null) return Tr.s(c, R.string.app_none);
+        String l = label(c, component);
+        if (l == null) {
+            ComponentName cn = ComponentName.unflattenFromString(component);
+            l = cn != null ? cn.getPackageName() : component;
+        }
+        return user >= 0 ? l + " [" + profileName(c, null, user) + "]" : l;
     }
 
     public static Drawable icon(Context c, String component) {
@@ -147,13 +194,6 @@ public final class AppList {
     }
 
     public static boolean isInstalled(Context c, String component) {
-        ComponentName cn = component == null ? null : ComponentName.unflattenFromString(component);
-        if (cn == null) return false;
-        try {
-            c.getPackageManager().getActivityInfo(cn, 0);
-            return true;
-        } catch (PackageManager.NameNotFoundException e) {
-            return false;
-        }
+        return label(c, component) != null;
     }
 }

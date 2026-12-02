@@ -207,7 +207,9 @@ public final class ShellBridge {
             setState(State.NO_SHIZUKU);
             return;
         }
-        if (Shizuku.isPreV11() || Shizuku.getVersion() < 11) {
+        // getVersion() can briefly report <= 0 right after the binder arrives: not "old Shizuku"
+        int ver = Shizuku.getVersion();
+        if (Shizuku.isPreV11() || (ver > 0 && ver < 11)) {
             setState(State.OLD_SHIZUKU);
             return;
         }
@@ -292,27 +294,27 @@ public final class ShellBridge {
     }
 
     private void setState(State s) {
-        boolean changed = s != state;
+        if (s == state) return; // listeners only care about transitions
         state = s;
-        if (changed) L.i("Bridge state: " + s);
+        L.i("Bridge state: " + s);
         for (Listener l : listeners) l.onBridgeStateChanged(s);
     }
 
-    public static String describe(State s) {
+    public static String describe(android.content.Context c, State s) {
         switch (s) {
             case NO_SHIZUKU:
-                return "Shizuku tidak berjalan. Buka app Shizuku di telefon dan tekan Start.";
+                return com.splitscreenx.auto.Tr.s(c, com.splitscreenx.auto.R.string.bridge_no_shizuku);
             case OLD_SHIZUKU:
-                return "Versi Shizuku terlalu lama. Kemas kini Shizuku (v13+).";
+                return com.splitscreenx.auto.Tr.s(c, com.splitscreenx.auto.R.string.bridge_old_shizuku);
             case NEED_PERMISSION:
-                return "Perlu kebenaran Shizuku. Buka SplitScreenX di telefon dan tekan \"Beri kebenaran\".";
+                return com.splitscreenx.auto.Tr.s(c, com.splitscreenx.auto.R.string.bridge_need_permission);
             case IDLE:
-                return "Sedia (bridge tidur, dihidupkan automatik bila digunakan).";
+                return com.splitscreenx.auto.Tr.s(c, com.splitscreenx.auto.R.string.bridge_idle);
             case CONNECTING:
-                return "Menyambung ke Shizuku…";
+                return com.splitscreenx.auto.Tr.s(c, com.splitscreenx.auto.R.string.bridge_connecting);
             case READY:
             default:
-                return "Sedia";
+                return com.splitscreenx.auto.Tr.s(c, com.splitscreenx.auto.R.string.bridge_ready);
         }
     }
 }

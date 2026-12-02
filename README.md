@@ -170,6 +170,33 @@ Log daripada peranti sebenar (Xiaomi 24122RKC7G, Android 16) menunjukkan car mod
 * Pelancaran guna `am start --user N --display D`. Carian task sedia ada kini menyemak `userId`, supaya Waze utama (mod companion) tidak tersalah dipindahkan ke panel.
 * Crash proses bridge disimpan ke `/data/local/tmp` dan dilaporkan dalam Log bridge pada permulaan seterusnya.
 
+### v1.5.0: audit penuh, keserasian, prestasi & dwibahasa
+
+**Isu berulang yang ditemui:**
+* Kitar hayat async: callback lewat, paparan yatim, sambungan basi.
+* Kerja berulang yang tidak perlu: polling, reflection, muat semula senarai app.
+* Rentetan BM yang di-hardcode dalam 9 fail, termasuk dalam bridge.
+
+| # | Kategori | Isu | Pembetulan |
+|---|---|---|---|
+| 1 | Bug | `release()` membuang `onDisplayCreated` yang menunggu, menyebabkan paparan yatim (app terus berjalan tanpa paparan) | Hanya pemasa sendiri dibuang. Paparan yatim sentiasa dilepaskan |
+| 2 | Bug | Sentuhan "tersangkut" bila overlay muncul, resize bermula, atau panel disembunyi semasa jari masih menyentuh | `ACTION_CANCEL` disuntik. Gerak isyarat separuh jalan tidak dihantar |
+| 3 | Keserasian | Tiada susunan potret | Auto atas/bawah bila skrin menegak (head unit menegak, tablet, telefon). Pembahagi melintang |
+| 4 | Bug | DPI berubah bila pembahagi diseret dalam susunan atas/bawah, jadi app di-recreate | DPI dari paksi silang yang stabil (`setDensityReference`) |
+| 5 | Keserasian | Tetingkap terapung Samsung/Xiaomi kekal kecil selepas dipindah ke panel | `setTaskWindowingMode(FULLSCREEN)` selepas pindah |
+| 6 | Keserasian | Task boleh dicuri dari skrin luar foldable / DeX | Pindah hanya dari paparan utama (0) |
+| 7 | Keserasian | Pratonton dikunci landskap; MainActivity terlalu lebar pada tablet | Pratonton ikut putaran; kolum maks 720dp |
+| 8 | Prestasi | Array baru untuk setiap event sentuhan | Objek digunakan semula (tiada GC churn) |
+| 9 | Prestasi | Latar hitam di belakang TextureView legap (overdraw setiap bingkai) | Dibuang |
+| 10 | Prestasi | Polling ketika panel tersembunyi; reflection dicari setiap poll; `waitForTop` 150 ms | Langkau bila tersembunyi; cache `Field`; 250 ms |
+| 11 | Prestasi | Pemilih app memuat ikon + memanggil bridge setiap kali dibuka | Cache 2 minit |
+| 12 | Haba | Tiada kesedaran thermal | Status thermal dipantau. Mod Jimat dipakai automatik bila `THERMAL_STATUS_MODERATE`+ |
+| 13 | UX | Notifikasi bridge pada setiap `evaluate()` (overlay berkelip); status palsu "Shizuku terlalu lama" semasa mula | Notifikasi hanya bila status berubah; semakan versi dibetulkan |
+| 14 | Kebolehpercayaan | `exec` timeout 60 s untuk semua arahan | `am start` 15 s, umum 20 s, `pm install` 180 s |
+| 15 | Kebolehpercayaan | Aktiviti app yang ditukar nama selepas kemas kini app gagal dibuka | Fallback ke entri launcher pakej |
+| 16 | Kualiti | Logik `pm install` diduplikasi | Disatukan (`pmInstallAsStore`) |
+| 17 | i18n | UI hanya BM | **Dwibahasa BM/English**: `values` (EN) + `values-ms` (BM), 142 rentetan. Pilihan Auto / BM / EN dalam app, dan `localeConfig` untuk tetapan bahasa per-app Android 13+ |
+
 ## 8. Had yang diketahui (jujur)
 
 | Isu | Sebab | Mitigasi |
