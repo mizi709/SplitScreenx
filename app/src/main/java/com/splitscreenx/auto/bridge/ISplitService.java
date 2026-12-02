@@ -18,7 +18,7 @@ import android.view.Surface;
 public interface ISplitService extends IInterface {
 
     String DESCRIPTOR = "com.splitscreenx.auto.bridge.ISplitService";
-    int PROTOCOL_VERSION = 3;
+    int PROTOCOL_VERSION = 4;
 
     /** Shizuku sends this code when the user service must exit. */
     int TX_DESTROY = 16777115;
@@ -36,6 +36,7 @@ public interface ISplitService extends IInterface {
     int TX_LOG = IBinder.FIRST_CALL_TRANSACTION + 10;
     int TX_REINSTALL_AS_STORE = IBinder.FIRST_CALL_TRANSACTION + 11;
     int TX_CAR_MODE = IBinder.FIRST_CALL_TRANSACTION + 12;
+    int TX_INSTALL_APK = IBinder.FIRST_CALL_TRANSACTION + 13;
 
     // carMode ops
     int CAR_MODE_QUERY = 0;
@@ -45,6 +46,7 @@ public interface ISplitService extends IInterface {
     // createDisplay options
     int DISPLAY_OPT_IME_LOCAL = 1;          // show the soft keyboard on the virtual display
     int DISPLAY_OPT_DESTROY_ON_RELEASE = 2; // close apps (instead of moving them to the phone) on release
+    int DISPLAY_OPT_FPS_30 = 4;             // cap the display at 30 Hz (Android 14+): less GPU work / heat
 
     // launch options
     int LAUNCH_OPT_MOVE_EXISTING = 1; // move an already running task of the app onto the display
@@ -91,6 +93,12 @@ public interface ISplitService extends IInterface {
      * @return "carMode=true|false|?" plus command output
      */
     String carMode(int op) throws RemoteException;
+
+    /**
+     * Installs an APK streamed from {@code apk} with installer = com.android.vending, so updates
+     * keep Android Auto visibility without KingInstaller.
+     */
+    String installApk(android.os.ParcelFileDescriptor apk, long size) throws RemoteException;
 
     abstract class Stub extends Binder implements ISplitService {
 
@@ -220,6 +228,16 @@ public interface ISplitService extends IInterface {
                     String pkg = data.readString();
                     String path = data.readString();
                     String r = reinstallAsStore(pkg, path);
+                    reply.writeNoException();
+                    reply.writeString(r);
+                    return true;
+                }
+                case TX_INSTALL_APK: {
+                    data.enforceInterface(DESCRIPTOR);
+                    android.os.ParcelFileDescriptor pfd = data.readInt() != 0
+                            ? android.os.ParcelFileDescriptor.CREATOR.createFromParcel(data) : null;
+                    long size = data.readLong();
+                    String r = installApk(pfd, size);
                     reply.writeNoException();
                     reply.writeString(r);
                     return true;
@@ -402,6 +420,27 @@ public interface ISplitService extends IInterface {
                 remote.transact(TX_INJECT_MOTION, d, null, IBinder.FLAG_ONEWAY);
             } finally {
                 d.recycle();
+            }
+        }
+
+        @Override
+        public String installApk(android.os.ParcelFileDescriptor apk, long size) throws RemoteException {
+            Parcel d = Parcel.obtain(), r = Parcel.obtain();
+            try {
+                d.writeInterfaceToken(DESCRIPTOR);
+                if (apk != null) {
+                    d.writeInt(1);
+                    apk.writeToParcel(d, 0);
+                } else {
+                    d.writeInt(0);
+                }
+                d.writeLong(size);
+                remote.transact(TX_INSTALL_APK, d, r, 0);
+                r.readException();
+                return r.readString();
+            } finally {
+                d.recycle();
+                r.recycle();
             }
         }
 

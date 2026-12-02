@@ -145,6 +145,18 @@ Secara lokal (Android SDK + JDK 17):
 * **🧪 Uji video** (menu → panel): `TestPatternActivity` melukis jalur warna bergerak dalam SurfaceView, iaitu jenis lapisan yang sama digunakan oleh pemain video dan peta GL. Jika jalur bergerak, pipeline panel berfungsi, dan sebarang masalah video datang daripada app itu sendiri.
 * App kita sendiri tidak akan sesekali di-force-stop atau dipindahkan oleh logik launch.
 
+### v1.3.0: haba telefon, pemasangan & kebergantungan Shizuku
+
+| Isu | Punca sebenar | Pembetulan |
+|---|---|---|
+| Telefon panas | **Bug:** keep-awake menghantar `userActivity` ke kumpulan paparan **utama** pada Android 10–11, dan bila paparan jatuh ke flag sandaran tanpa `OWN_DISPLAY_GROUP`. Skrin telefon kekal hidup sepanjang perjalanan | Keep-awake hanya untuk paparan yang ada kumpulan sendiri (Android 12+). Kumpulan utama tidak disentuh lagi |
+| Telefon panas | Paparan maya render pada 60 Hz, sedangkan AA biasanya stream ~30 fps | Mod prestasi: **Jimat** (30 Hz, 75%), **Seimbang** (30 Hz, lalai), **Maksimum**. Had 30 Hz melalui `VirtualDisplayConfig.setRequestedRefreshRate` (Android 14+) |
+| Telefon panas | Polling task setiap 2.5 s mengimbas semua task sistem | 5 s, dan hanya task paparan sendiri (`getAllRootTaskInfosOnDisplay`) |
+| Proses latar | Bridge Shizuku hidup selagi proses app hidup | Kiraan pengguna (`acquire/release`): bridge berhenti sendiri 30 s selepas tiada skrin menggunakannya |
+| AA tak nampak app selepas pasang biasa | Installer = file manager | Gesaan automatik "Betulkan sekarang". **Kemas kini dari fail APK** dipasang melalui Shizuku sebagai Play Store, jadi KingInstaller tidak diperlukan lagi untuk update |
+
+**Kenapa app tidak boleh berjalan tanpa Shizuku langsung:** Android hanya membenarkan app biasa mencipta paparan maya *untrusted*. Di situ, app lain tidak boleh dilancarkan (`isCallerAllowedToLaunchOnDisplay` memerlukan `INTERNAL_SYSTEM_WINDOW` atau `FLAG_ALLOW_EMBEDDED`), dan suntikan sentuhan ke app lain memerlukan `INJECT_EVENTS`. Sebab itulah CarView dan AACast memerlukan root. Shizuku perlu **berjalan semasa digunakan sahaja**. Proses pelayan Shizuku sendiri hampir tidak menggunakan CPU.
+
 ## 8. Had yang diketahui (jujur)
 
 | Isu | Sebab | Mitigasi |

@@ -79,11 +79,13 @@ public class SplitUserService extends ISplitService.Stub {
         final VirtualDisplay vd;
         final IBinder token;
         final IBinder.DeathRecipient death;
+        final int flags;
 
-        Entry(VirtualDisplay vd, IBinder token, IBinder.DeathRecipient death) {
+        Entry(VirtualDisplay vd, IBinder token, IBinder.DeathRecipient death, int flags) {
             this.vd = vd;
             this.token = token;
             this.death = death;
+            this.flags = flags;
         }
     }
 
@@ -190,7 +192,8 @@ public class SplitUserService extends ISplitService.Stub {
         for (int flags : flagAttempts(options)) {
             for (String pkg : callerPackages()) {
                 try {
-                    vd = displayManager(pkg).createVirtualDisplay(safeName, width, height, dpi, surface, flags);
+                    vd = create(displayManager(pkg), safeName, width, height, dpi, surface, flags,
+                            (options & DISPLAY_OPT_FPS_30) != 0);
                     if (vd != null) {
                         usedFlags = flags;
                         break outer;
@@ -218,7 +221,7 @@ public class SplitUserService extends ISplitService.Stub {
             }
         }
         synchronized (displays) {
-            displays.put(id, new Entry(vd, clientToken, dr));
+            displays.put(id, new Entry(vd, clientToken, dr, usedFlags));
         }
         if ((options & DISPLAY_OPT_IME_LOCAL) != 0 && (usedFlags & VD_TRUSTED) != 0) setImeLocal(id);
         startKeepAwake();
@@ -285,6 +288,24 @@ public class SplitUserService extends ISplitService.Stub {
         }
     }
 
+    private static VirtualDisplay create(DisplayManager dm, String name, int w, int h, int dpi, Surface surface,
+                                         int flags, boolean fps30) {
+        if (fps30 && Build.VERSION.SDK_INT >= 34) {
+            try {
+                android.hardware.display.VirtualDisplayConfig.Builder b =
+                        new android.hardware.display.VirtualDisplayConfig.Builder(name, w, h, dpi).setFlags(flags);
+                if (surface != null) b.setSurface(surface);
+                b.setRequestedRefreshRate(30f);
+                return dm.createVirtualDisplay(b.build());
+            } catch (SecurityException e) {
+                throw e; // flags not allowed: let the caller try the next flag set
+            } catch (Throwable t) {
+                log("W", "30 Hz config not supported, using default rate: " + t);
+            }
+        }
+        return dm.createVirtualDisplay(name, w, h, dpi, surface, flags);
+    }
+
     private List<String> callerPackages() {
         // DisplayManagerService checks that the package belongs to the calling uid.
         if (Process.myUid() == 0) return Arrays.asList("com.android.shell", "root", "android");
@@ -320,9 +341,13 @@ public class SplitUserService extends ISplitService.Stub {
         }
     }
 
-    /** Pokes user activity on each display group so it does not time out while the phone screen is off. */
+    /**
+     * Pokes user activity on the virtual displays' OWN display groups so they do not time out
+     * while the phone screen is off. Displays in the default group are never poked: that would
+     * keep the phone's own screen on for the whole drive (heat + battery). Needs Android 12+.
+     */
     private synchronized void startKeepAwake() {
-        if (keepAwake != null) return;
+        if (keepAwake != null || Build.VERSION.SDK_INT < 31) return;
         keepAwake = new Thread(() -> {
             Object pm = null;
             Method ua = null;
@@ -331,30 +356,36 @@ public class SplitUserService extends ISplitService.Stub {
                 IBinder b = (IBinder) sm.getMethod("getService", String.class).invoke(null, "power");
                 pm = Class.forName("android.os.IPowerManager$Stub").getMethod("asInterface", IBinder.class).invoke(null, b);
                 for (Method m : pm.getClass().getMethods()) {
-                    if (!m.getName().equals("userActivity")) continue;
                     Class<?>[] p = m.getParameterTypes();
-                    if (p.length == 4 && p[0] == int.class && p[1] == long.class) ua = m;
-                    else if (ua == null && p.length == 3 && p[0] == long.class) ua = m;
+                    if (m.getName().equals("userActivity") && p.length == 4 && p[0] == int.class && p[1] == long.class) {
+                        ua = m;
+                    }
                 }
             } catch (Throwable t) {
                 log("W", "keep-awake unavailable: " + unwrap(t));
             }
+            if (ua == null) {
+                log("W", "keep-awake: no per-display userActivity on this ROM");
+                return;
+            }
             boolean warned = false;
             while (true) {
-                List<Integer> ids = displayIds();
-                if (ua != null && !ids.isEmpty()) {
-                    long now = SystemClock.uptimeMillis();
-                    for (int id : ids) {
-                        try {
-                            if (ua.getParameterTypes().length == 4) ua.invoke(pm, id, now, 0, 0);
-                            else ua.invoke(pm, now, 0, 0);
-                        } catch (Throwable t) {
-                            if (!warned) log("W", "userActivity failed: " + unwrap(t));
-                            warned = true;
-                        }
+                long now = SystemClock.uptimeMillis();
+                List<Integer> ids = new ArrayList<>();
+                synchronized (displays) {
+                    for (Map.Entry<Integer, Entry> e : displays.entrySet()) {
+                        if ((e.getValue().flags & VD_OWN_DISPLAY_GROUP) != 0) ids.add(e.getKey());
                     }
                 }
-                SystemClock.sleep(15_000);
+                for (int id : ids) {
+                    try {
+                        ua.invoke(pm, id, now, 0, 0);
+                    } catch (Throwable t) {
+                        if (!warned) log("W", "userActivity failed: " + unwrap(t));
+                        warned = true;
+                    }
+                }
+                SystemClock.sleep(20_000);
             }
         }, "splitx-keepawake");
         keepAwake.setDaemon(true);
@@ -433,7 +464,7 @@ public class SplitUserService extends ISplitService.Stub {
     public String topPackage(int displayId) {
         try {
             String best = "";
-            for (Object info : rootTasks()) {
+            for (Object info : rootTasksOn(displayId)) {
                 if (intField(info, "displayId", -1) != displayId) continue;
                 ComponentName top = (ComponentName) field(info, "topActivity");
                 if (top == null) continue;
@@ -503,6 +534,19 @@ public class SplitUserService extends ISplitService.Stub {
         return Class.forName("android.app.ActivityTaskManager").getMethod("getService").invoke(null);
     }
 
+    /** Only the tasks of one display (Android 12+): far less work for system_server when polled. */
+    private static List<?> rootTasksOn(int displayId) throws Exception {
+        if (Build.VERSION.SDK_INT >= 31) {
+            try {
+                Object atm = atm();
+                Object r = atm.getClass().getMethod("getAllRootTaskInfosOnDisplay", int.class).invoke(atm, displayId);
+                if (r instanceof List) return (List<?>) r;
+            } catch (NoSuchMethodException ignored) {
+            }
+        }
+        return rootTasks();
+    }
+
     private static List<?> rootTasks() throws Exception {
         Object atm = atm();
         Method m;
@@ -557,6 +601,50 @@ public class SplitUserService extends ISplitService.Stub {
         } catch (Throwable t) {
             return "reflect failed: " + unwrap(t);
         }
+    }
+
+    // ---------------------------------------------------------------- install update from stream
+
+    @Override
+    public String installApk(android.os.ParcelFileDescriptor apk, long size) {
+        if (apk == null || size <= 0 || size > 512L * 1024 * 1024) return "ERR:invalid apk";
+        String[][] variants = {
+                {"--install-reason", "0", "--package-source", "2"},
+                {"--install-reason", "0", "--pkg-source", "2"},
+                {"--install-reason", "0"},
+                {},
+        };
+        // copy once to a shell-owned temp file, then reuse it for every pm variant
+        String tmp = "/data/local/tmp/splitx-update.apk";
+        try (java.io.InputStream in = new android.os.ParcelFileDescriptor.AutoCloseInputStream(apk);
+             java.io.FileOutputStream out = new java.io.FileOutputStream(tmp)) {
+            byte[] buf = new byte[64 * 1024];
+            long total = 0;
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                out.write(buf, 0, n);
+                total += n;
+            }
+            if (total != size) return "ERR:short read " + total + "/" + size;
+        } catch (Throwable t) {
+            return "ERR:copy failed: " + t;
+        }
+        String out = "";
+        try {
+            for (String[] extra : variants) {
+                List<String> cmd = new ArrayList<>(Arrays.asList("/system/bin/pm", "install", "-r", "-i", "com.android.vending"));
+                cmd.addAll(Arrays.asList(extra));
+                cmd.add(tmp);
+                out = exec(cmd.toArray(new String[0])).trim();
+                log("I", "pm install update " + Arrays.toString(extra) + " -> " + out.replace('\n', ' '));
+                if (out.contains("Success")) return "OK:" + String.join(" ", extra);
+                String low = out.toLowerCase(Locale.ROOT);
+                if (!(low.contains("unknown option") || low.contains("unknown argument") || low.contains("illegal"))) break;
+            }
+        } finally {
+            exec("/system/bin/rm", "-f", tmp);
+        }
+        return "ERR:" + out;
     }
 
     // ---------------------------------------------------------------- self re-install

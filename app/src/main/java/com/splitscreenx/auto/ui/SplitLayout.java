@@ -62,6 +62,8 @@ public class SplitLayout extends FrameLayout implements DividerView.Callback, Pa
         setKeepScreenOn(true);
         setMotionEventSplittingEnabled(true);
 
+        // Keeps the Shizuku bridge process alive only while a split screen exists.
+        ShellBridge.get().acquire();
         navPane = new PaneView(context, Prefs.SLOT_NAV, prefs);
         mediaPane = new PaneView(context, Prefs.SLOT_MEDIA, prefs);
         navPane.setHost(this);
@@ -103,10 +105,12 @@ public class SplitLayout extends FrameLayout implements DividerView.Callback, Pa
     }
 
     public void release() {
+        if (released) return;
         released = true;
         ShellBridge.get().removeListener(this);
         navPane.release();
         mediaPane.release();
+        ShellBridge.get().release();
     }
 
     /** @return true if consumed (closes overlays or sends BACK to the last touched pane). */

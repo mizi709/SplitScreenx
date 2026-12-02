@@ -50,7 +50,7 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
         void onPaneRequestPicker(PaneView pane);
     }
 
-    private static final long POLL_MS = 2500;
+    private static final long POLL_MS = 5000;
     private static final long CLOSED_GRACE_MS = 5000;
 
     public final int slot;
@@ -285,7 +285,8 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
         final ISplitService svc = bridge.service();
         final int w0 = vdW, h0 = vdH, dpi0 = dpi;
         int opts = (prefs.imeOnCar() ? ISplitService.DISPLAY_OPT_IME_LOCAL : 0)
-                | (prefs.closeOnExit() ? ISplitService.DISPLAY_OPT_DESTROY_ON_RELEASE : 0);
+                | (prefs.closeOnExit() ? ISplitService.DISPLAY_OPT_DESTROY_ON_RELEASE : 0)
+                | (prefs.perfMode() != Prefs.PERF_MAX ? ISplitService.DISPLAY_OPT_FPS_30 : 0);
         final boolean hideCarMode = prefs.hideCarMode();
         showOverlay("Membuka " + label() + "…", AppList.icon(getContext(), component), null, null, null);
         run(() -> {
@@ -447,7 +448,7 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
     // ------------------------------------------------------------------ sizing
 
     private void computeSize(int viewW, int viewH, boolean fresh) {
-        float res = prefs.resolution();
+        float res = prefs.effectiveResolution();
         int newW = Math.max(16, Math.round(viewW * res));
         int newH = Math.max(16, Math.round(viewH * res));
         // Density follows the pane height, which does not change when the divider moves, so the

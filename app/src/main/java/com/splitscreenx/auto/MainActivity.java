@@ -77,6 +77,7 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
         super.onResume();
         ShellBridge.get().addListener(this);
         ShellBridge.get().start();
+        ShellBridge.get().acquire();
         refreshStatus();
         refreshApps();
         refreshInstaller();
@@ -103,12 +104,14 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
     @Override
     protected void onPause() {
         ShellBridge.get().removeListener(this);
+        ShellBridge.get().release();
         super.onPause();
     }
 
     @Override
     public void onBridgeStateChanged(ShellBridge.State state) {
         refreshStatus();
+        if (state == ShellBridge.State.READY) maybePromptStoreInstall();
     }
 
     // ------------------------------------------------------------------ status
@@ -149,6 +152,7 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
         }
         if (st == ShellBridge.State.READY) {
             statusButtons.addView(Ui.button(this, "Pasang semula sebagai Play Store", v -> reinstallAsStore()));
+            statusButtons.addView(Ui.button(this, "Kemas kini dari fail APK", v -> pickUpdateApk()));
         }
         statusButtons.addView(Ui.button(this, "Semak semula", v -> {
             b.evaluate();
@@ -193,6 +197,94 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
         sb.append('\n').append(isInstalled(GEARHEAD_PKG) ? "Android Auto dipasang." : "Android Auto tidak dijumpai.");
         installerText.setText(sb.toString());
         installerText.setTextColor(play ? Ui.TEXT_DIM : Ui.WARN);
+        installerIsStore = play;
+        maybePromptStoreInstall();
+    }
+
+    private boolean installerIsStore = true;
+    private boolean storePromptShown;
+
+    /**
+     * A normal (file manager) install hides the app from Android Auto. Offer the one-tap fix as
+     * soon as the bridge is ready, once per app version.
+     */
+    private void maybePromptStoreInstall() {
+        if (installerIsStore || storePromptShown || isFinishing() || !prefs.disclaimerAccepted()) return;
+        if (ShellBridge.get().state() != ShellBridge.State.READY) return;
+        android.content.SharedPreferences sp = getSharedPreferences("splitx", MODE_PRIVATE);
+        String key = "store_prompt_" + BuildConfig.VERSION_CODE;
+        if (sp.getBoolean(key, false)) return;
+        storePromptShown = true;
+        sp.edit().putBoolean(key, true).apply();
+        new AlertDialog.Builder(this)
+                .setTitle("Android Auto belum boleh nampak app ini")
+                .setMessage("App ini dipasang cara biasa, jadi Android Auto menyembunyikannya daripada "
+                        + "\"Customize launcher\". Betulkan sekarang? Shizuku akan memasangnya semula sebagai "
+                        + "Play Store (sama seperti KingInstaller). Selepas itu, putuskan & sambung semula Android Auto.")
+                .setPositiveButton("Betulkan sekarang", (d, w) -> reinstallAsStore())
+                .setNegativeButton("Nanti", null)
+                .show();
+    }
+
+    private static final int REQ_PICK_APK = 4401;
+
+    private void pickUpdateApk() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("application/vnd.android.package-archive");
+        try {
+            startActivityForResult(i, REQ_PICK_APK);
+        } catch (Exception e) {
+            i.setType("*/*");
+            startActivityForResult(i, REQ_PICK_APK);
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQ_PICK_APK || resultCode != RESULT_OK || data == null || data.getData() == null) return;
+        final android.net.Uri uri = data.getData();
+        ISplitService s = ShellBridge.get().service();
+        if (s == null) {
+            Toast.makeText(this, ShellBridge.describe(ShellBridge.get().state()), Toast.LENGTH_LONG).show();
+            return;
+        }
+        Toast.makeText(this, "Menyemak APK…", Toast.LENGTH_SHORT).show();
+        ShellBridge.IO.execute(() -> {
+            String msg;
+            java.io.File tmp = new java.io.File(getCacheDir(), "update.apk");
+            try {
+                try (java.io.InputStream in = getContentResolver().openInputStream(uri);
+                     java.io.FileOutputStream out = new java.io.FileOutputStream(tmp)) {
+                    byte[] buf = new byte[64 * 1024];
+                    int n;
+                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                }
+                android.content.pm.PackageInfo pi = getPackageManager().getPackageArchiveInfo(tmp.getPath(), 0);
+                if (pi == null || !getPackageName().equals(pi.packageName)) {
+                    msg = "Fail ini bukan APK SplitScreenX" + (pi != null ? " (" + pi.packageName + ")" : "") + ".";
+                } else {
+                    L.i("Installing update " + pi.versionName + " as Play Store");
+                    try (android.os.ParcelFileDescriptor pfd = android.os.ParcelFileDescriptor.open(tmp,
+                            android.os.ParcelFileDescriptor.MODE_READ_ONLY)) {
+                        String r = s.installApk(pfd, tmp.length());
+                        msg = r.startsWith("OK") ? "Berjaya dipasang (" + pi.versionName + ")." : "Gagal: " + r;
+                    }
+                }
+            } catch (Exception e) {
+                // the package manager kills this process when it replaces the app
+                msg = "Proses ditutup oleh pemasangan (biasanya bermaksud berjaya): " + e;
+            } finally {
+                tmp.delete();
+            }
+            final String m = msg;
+            L.i("Update result: " + m);
+            main.post(() -> {
+                if (isFinishing()) return;
+                new AlertDialog.Builder(this).setTitle("Kemas kini").setMessage(m).setPositiveButton("OK", null).show();
+            });
+        });
     }
 
     private static final int PackageInstaller_PACKAGE_SOURCE_STORE = 2;
@@ -324,6 +416,23 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
 
     private View buildLayoutCard() {
         LinearLayout c = card("3. Susun atur & prestasi");
+        c.addView(Ui.text(this, "Mod prestasi (kurangkan haba telefon):", 15, Ui.TEXT));
+        android.widget.RadioGroup rg = new android.widget.RadioGroup(this);
+        String[] perfLabels = {
+                "Jimat haba: 30 fps, resolusi 75%",
+                "Seimbang: 30 fps, resolusi penuh (disyorkan, AA stream ~30 fps)",
+                "Maksimum: kadar penuh paparan (lebih panas)"};
+        for (int i = 0; i < perfLabels.length; i++) {
+            android.widget.RadioButton rb = new android.widget.RadioButton(this);
+            rb.setId(1000 + i);
+            rb.setText(perfLabels[i]);
+            rb.setTextColor(Ui.TEXT);
+            rb.setTextSize(14);
+            rg.addView(rb);
+        }
+        rg.check(1000 + prefs.perfMode());
+        rg.setOnCheckedChangeListener((g, id) -> prefs.setPerfMode(id - 1000));
+        c.addView(rg, topLp(2));
         c.addView(toggle("Panel peta di sebelah kiri", prefs.navOnLeft(), prefs::setNavOnLeft));
         c.addView(slider("Lebar panel peta", 18, 82, Math.round(prefs.navFraction() * 100), "%",
                 v -> prefs.setNavFraction(v / 100f)), topLp(6));
@@ -403,9 +512,9 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
         row.addView(Ui.accentButton(this, "▶ Pratonton di telefon",
                 v -> startActivity(new Intent(this, PreviewActivity.class))));
         row.addView(Ui.button(this, "Uji bridge", v -> testBridge()));
-        row.addView(Ui.button(this, "Henti bridge", v -> {
+        row.addView(Ui.button(this, "Mulakan semula bridge", v -> {
             ShellBridge.get().shutdown();
-            Toast.makeText(this, "Bridge dihentikan. Semua paparan maya ditutup.", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "Bridge dimulakan semula. Semua paparan maya ditutup.", Toast.LENGTH_SHORT).show();
         }));
         c.addView(wrapScroll(row), topLp(10));
         return c;
@@ -461,7 +570,15 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
                         + "  • Menu → 🧪 Uji video: jika jalur warna bergerak, panel kita OK dan masalah ialah app itu sendiri.\n"
                         + "  • Untuk video, pemain yang render dalam UI telefon paling serasi: YouTube / ReVanced, "
                         + "NewPipe, LibreTube, SmartTube, VLC, Fermata.\n\n"
-                        + "E. Jika panel hitam / app tak muncul\n"
+                        + "E. Telefon panas\n"
+                        + "  • Guna Mod prestasi \"Jimat haba\" atau \"Seimbang\".\n"
+                        + "  • Punca utama haba: Android Auto wayarles (WiFi + encoder video), video & peta GPU, "
+                        + "pengecas wayarles. Kabel USB + telefon jauh dari cahaya matahari/aliran udara membantu.\n"
+                        + "  • Shizuku sendiri hampir tidak guna CPU. Bridge SplitScreenX berhenti sendiri 30 saat selepas tidak digunakan.\n\n"
+                        + "F. Kemas kini app\n"
+                        + "  • Guna \"Kemas kini dari fail APK\" (perlu Shizuku) supaya app kekal dikenali sebagai Play Store. "
+                        + "Pasang cara biasa akan menyembunyikannya semula dari Android Auto.\n\n"
+                        + "G. Jika panel hitam / app tak muncul\n"
                         + "  • Menu → ⟲ Paksa mula. Android 10–12: biarkan telefon tidak berkunci.\n"
                         + "  • Salin Log diagnostik + Log bridge dan hantar untuk analisis."
         );

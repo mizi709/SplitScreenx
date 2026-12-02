@@ -120,6 +120,23 @@ public final class Prefs {
         sp.edit().putLong("car_mode_disabled_at", System.currentTimeMillis()).apply();
     }
 
+    public static final int PERF_ECO = 0;      // 30 Hz, 75% resolution: coolest
+    public static final int PERF_BALANCED = 1; // 30 Hz, full resolution (Android Auto streams ~30 fps)
+    public static final int PERF_MAX = 2;      // display default rate (usually 60 Hz)
+
+    public int perfMode() {
+        return sp.getInt("perf_mode", PERF_BALANCED);
+    }
+
+    public void setPerfMode(int m) {
+        sp.edit().putInt("perf_mode", Math.max(PERF_ECO, Math.min(PERF_MAX, m))).apply();
+    }
+
+    /** Effective render scale = resolution slider x performance preset. */
+    public float effectiveResolution() {
+        return resolution() * (perfMode() == PERF_ECO ? 0.75f : 1f);
+    }
+
     /** One-time acknowledgement that the user takes responsibility for use in the vehicle. */
     public boolean disclaimerAccepted() {
         return sp.getBoolean("disclaimer_v1", false);

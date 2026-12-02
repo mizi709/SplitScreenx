@@ -24,7 +24,7 @@ import rikka.shizuku.Shizuku;
  */
 public final class ShellBridge {
 
-    public enum State {NO_SHIZUKU, OLD_SHIZUKU, NEED_PERMISSION, CONNECTING, READY}
+    public enum State {NO_SHIZUKU, OLD_SHIZUKU, NEED_PERMISSION, IDLE, CONNECTING, READY}
 
     public interface Listener {
         void onBridgeStateChanged(State state);
@@ -58,6 +58,11 @@ public final class ShellBridge {
     private boolean started;
     private String serviceInfo = "";
     private int bindAttempts;
+    /** Screens currently needing the bridge (car session, preview, settings screen). */
+    private int users;
+    private static final long IDLE_STOP_MS = 30_000;
+    /** No screen needs the bridge any more: stop its process so nothing keeps running in the background. */
+    private final Runnable idleStop = this::stopIfIdle;
 
     /** If Shizuku never answers a bind (seen after Shizuku restarts), unbind and try again. */
     private final Runnable bindWatchdog = this::onBindTimeout;
@@ -139,6 +144,37 @@ public final class ShellBridge {
         evaluate();
     }
 
+    /** A screen starts needing the bridge (binds it if necessary). Main thread. */
+    public void acquire() {
+        users++;
+        main.removeCallbacks(idleStop);
+        evaluate();
+    }
+
+    /** Counterpart of {@link #acquire()}; the bridge process stops 30 s after the last user leaves. */
+    public void release() {
+        if (users > 0) users--;
+        if (users == 0) {
+            main.removeCallbacks(idleStop);
+            main.postDelayed(idleStop, IDLE_STOP_MS);
+        }
+    }
+
+    private void stopIfIdle() {
+        if (users > 0) return;
+        if (service == null && !binding) return;
+        L.i("Bridge idle: stopping Shizuku user service");
+        main.removeCallbacks(bindWatchdog);
+        try {
+            if (Shizuku.pingBinder()) Shizuku.unbindUserService(args, connection, true);
+        } catch (Throwable t) {
+            L.w("unbindUserService: " + t);
+        }
+        service = null;
+        binding = false;
+        evaluate();
+    }
+
     public void evaluate() {
         if (Looper.myLooper() != Looper.getMainLooper()) {
             main.post(this::evaluate);
@@ -163,6 +199,10 @@ public final class ShellBridge {
             return;
         }
         service = null;
+        if (users == 0) {
+            setState(State.IDLE);
+            return;
+        }
         setState(State.CONNECTING);
         if (!binding) {
             binding = true;
@@ -240,6 +280,8 @@ public final class ShellBridge {
                 return "Versi Shizuku terlalu lama. Kemas kini Shizuku (v13+).";
             case NEED_PERMISSION:
                 return "Perlu kebenaran Shizuku. Buka SplitScreenX di telefon dan tekan \"Beri kebenaran\".";
+            case IDLE:
+                return "Sedia (bridge tidur, dihidupkan automatik bila digunakan).";
             case CONNECTING:
                 return "Menyambung ke Shizuku…";
             case READY:
