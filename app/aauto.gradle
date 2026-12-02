@@ -1,0 +1,24 @@
+import java.security.MessageDigest
+
+def aautoUrl = 'https://raw.githubusercontent.com/AndreyPavlenko/Fermata/45c12a2a9c98938f2b2a9353e6589679ae7cf4fd/fermata/lib/auto/aauto.aar'
+def aautoSha256 = '99337c3b591ac9670c12b508da38886aedba61dd494f39f5f166f02580ec584b'
+def aautoFile = file('libs/aauto.aar')
+
+def sha256Of = { File f ->
+    MessageDigest md = MessageDigest.getInstance('SHA-256')
+    f.eachByte(64 * 1024) { byte[] buf, int n -> md.update(buf, 0, n) }
+    md.digest().encodeHex().toString()
+}
+
+if (!aautoFile.exists() || sha256Of(aautoFile) != aautoSha256) {
+    aautoFile.parentFile.mkdirs()
+    logger.lifecycle("Downloading aauto.aar from Fermata (pinned commit)...")
+    def tmp = new File(aautoFile.parentFile, 'aauto.aar.part')
+    new URL(aautoUrl).withInputStream { input -> tmp.withOutputStream { it << input } }
+    def got = sha256Of(tmp)
+    if (got != aautoSha256) {
+        tmp.delete()
+        throw new GradleException("aauto.aar checksum mismatch: ${got}")
+    }
+    tmp.renameTo(aautoFile)
+}

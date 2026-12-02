@@ -1,0 +1,11 @@
+.gradle/
+build/
+app/build/
+app/libs/aauto.aar
+local.properties
+*.iml
+.idea/
+captures/
+.externalNativeBuild/
+.cxx/
+keystore.properties

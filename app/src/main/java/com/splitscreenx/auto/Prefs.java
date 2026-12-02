@@ -1,0 +1,107 @@
+package com.splitscreenx.auto;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+/** Persisted settings. Slot 0 = small pane (navigation), slot 1 = large pane (media). */
+public final class Prefs {
+    public static final int SLOT_NAV = 0;
+    public static final int SLOT_MEDIA = 1;
+
+    public static final float DEFAULT_NAV_FRACTION = 0.34f;
+    public static final float MIN_FRACTION = 0.18f;
+    public static final float MAX_FRACTION = 0.82f;
+
+    private final SharedPreferences sp;
+
+    public Prefs(Context c) {
+        sp = c.getApplicationContext().getSharedPreferences("splitx", Context.MODE_PRIVATE);
+    }
+
+    public String component(int slot) {
+        String v = sp.getString("comp_" + slot, null);
+        if (v == null) {
+            v = AppList.defaultComponent(App.get(), slot);
+            if (v != null) setComponent(slot, v);
+        }
+        return v;
+    }
+
+    public void setComponent(int slot, String flattened) {
+        sp.edit().putString("comp_" + slot, flattened).apply();
+    }
+
+    /** Navigation pane on the left (true, like the reference screenshot) or right. */
+    public boolean navOnLeft() {
+        return sp.getBoolean("nav_left", true);
+    }
+
+    public void setNavOnLeft(boolean v) {
+        sp.edit().putBoolean("nav_left", v).apply();
+    }
+
+    /** Fraction of the usable width given to the navigation pane. */
+    public float navFraction() {
+        return clamp(sp.getFloat("nav_fraction", DEFAULT_NAV_FRACTION));
+    }
+
+    public void setNavFraction(float f) {
+        sp.edit().putFloat("nav_fraction", clamp(f)).apply();
+    }
+
+    /** UI density multiplier per pane (1.0 = auto). Bigger = larger text/buttons inside the app. */
+    public float density(int slot) {
+        return sp.getFloat("density_" + slot, 1.0f);
+    }
+
+    public void setDensity(int slot, float v) {
+        sp.edit().putFloat("density_" + slot, Math.max(0.5f, Math.min(2.0f, v))).apply();
+    }
+
+    /** Render resolution multiplier (1.0 = native pixels of the car screen). */
+    public float resolution() {
+        return sp.getFloat("resolution", 1.0f);
+    }
+
+    public void setResolution(float v) {
+        sp.edit().putFloat("resolution", Math.max(0.5f, Math.min(1.5f, v))).apply();
+    }
+
+    public boolean imeOnCar() {
+        return sp.getBoolean("ime_car", true);
+    }
+
+    public void setImeOnCar(boolean v) {
+        sp.edit().putBoolean("ime_car", v).apply();
+    }
+
+    public boolean moveExisting() {
+        return sp.getBoolean("move_existing", true);
+    }
+
+    public void setMoveExisting(boolean v) {
+        sp.edit().putBoolean("move_existing", v).apply();
+    }
+
+    public boolean autoForce() {
+        return sp.getBoolean("auto_force", true);
+    }
+
+    public void setAutoForce(boolean v) {
+        sp.edit().putBoolean("auto_force", v).apply();
+    }
+
+    /** On exit: true = close the apps, false = move them back to the phone screen. */
+    public boolean closeOnExit() {
+        return sp.getBoolean("close_on_exit", false);
+    }
+
+    public void setCloseOnExit(boolean v) {
+        sp.edit().putBoolean("close_on_exit", v).apply();
+    }
+
+    public static float clamp(float f) {
+        if (Float.isNaN(f)) return DEFAULT_NAV_FRACTION;
+        return Math.max(MIN_FRACTION, Math.min(MAX_FRACTION, f));
+    }
+}

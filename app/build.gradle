@@ -1,0 +1,91 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Android Auto "projection" SDK (unofficial aauto-sdk 0.1.x). Not vendored in this repo:
+// it is downloaded at build time from the Fermata project (same binary used by Fermata,
+// AAMirror, CarView, AACast) and verified with SHA-256.
+apply from: 'aauto.gradle'
+
+def keystorePropsFile = rootProject.file('keystore.properties')
+def keystoreProps = new Properties()
+if (keystorePropsFile.exists()) keystorePropsFile.withInputStream { keystoreProps.load(it) }
+
+android {
+    namespace 'com.splitscreenx.auto'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'com.splitscreenx.auto'
+        minSdk 29
+        targetSdk 34
+        versionCode 1
+        versionName '1.0.0'
+    }
+
+    signingConfigs {
+        release {
+            if (keystoreProps['storeFile']) {
+                storeFile rootProject.file(keystoreProps['storeFile'])
+                storePassword keystoreProps['storePassword']
+                keyAlias keystoreProps['keyAlias']
+                keyPassword keystoreProps['keyPassword']
+            } else {
+                // Fallback: fixed, public "sideload" key committed in repo so that updates
+                // install over each other. Override with your own key via keystore.properties.
+                storeFile file('sideload.jks')
+                storePassword 'splitscreenx'
+                keyAlias 'splitscreenx'
+                keyPassword 'splitscreenx'
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+        debug {
+            signingConfig signingConfigs.release
+        }
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_11
+        targetCompatibility JavaVersion.VERSION_11
+    }
+
+    packaging {
+        resources {
+            excludes += ['META-INF/*.version', 'META-INF/LICENSE*', 'META-INF/NOTICE*']
+        }
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+
+    applicationVariants.all { variant ->
+        variant.outputs.all {
+            outputFileName = "SplitScreenX-${variant.versionName}-${variant.buildType.name}.apk"
+        }
+    }
+}
+
+dependencies {
+    implementation files('libs/aauto.aar')
+    // CarActivity (aauto-sdk) is built on androidx.fragment's FragmentController.
+    // 1.6.1 is the version shipped by CarView/AACast and still exposes the legacy loader APIs.
+    implementation 'androidx.fragment:fragment:1.6.1'
+    // Also referenced by the aauto-sdk car UI widgets (PagedListView etc.).
+    implementation 'androidx.recyclerview:recyclerview:1.3.2'
+    implementation 'androidx.cardview:cardview:1.0.0' // app:cardBackgroundColor in aauto layouts
+    implementation 'dev.rikka.shizuku:api:13.1.5'
+    implementation 'dev.rikka.shizuku:provider:13.1.5'
+}

@@ -1,0 +1,131 @@
+# SplitScreenX: skrin terbahagi untuk Android Auto (Shizuku, tanpa root)
+
+Dua app telefon dipaparkan serentak pada skrin kereta melalui Android Auto:
+
+```
+┌──────────────┬┬──────────────────────────────────┐
+│              ││                                  │
+│  Panel kecil ││          Panel besar             │
+│  PETA        ║║          MEDIA                   │
+│  (Google     ║║  (Fermata Auto, YouTube/ReVanced,│
+│   Maps, Waze)││   NewPipe, VLC, Spotify, …)      │
+│              ││                                  │
+└──────────────┴┴──────────────────────────────────┘
+                ▲ pembahagi: seret untuk ubah saiz, ketik untuk menu
+```
+
+* Saiz panel boleh diubah bebas dengan menyeret pembahagi. Ia snap pada 1/3, 1/2 dan 2/3, dalam julat 18–82%.
+* Panel peta boleh diletak di kiri atau kanan. Setiap panel boleh dijadikan skrin penuh.
+* Sentuhan diteruskan sebagai MotionEvent sebenar, jadi seret, tatal dan pinch-zoom (jika skrin kereta menyokong multi-touch) semuanya berfungsi.
+* Papan kekunci boleh dipaparkan di skrin kereta, contohnya untuk carian dalam Maps.
+* Butang Back kereta dihantar ke panel yang terakhir disentuh.
+* Ada mod pratonton di telefon, jadi aliran penuh boleh diuji tanpa kereta.
+
+---
+
+## 1. Dapatan reverse-engineering (CarView v1.0.1 & AACast Doudou v2.0.1)
+
+| Aspek | CarView Split Screen | AACast Doudou | **SplitScreenX** |
+|---|---|---|---|
+| Hos Android Auto | aauto-sdk `CarActivity` (CATEGORY_PROJECTION) | sama | sama |
+| Keistimewaan | **Root** (`su`) + modul **Xposed/LSPosed** | **Root + LSPosed** (bridge dalam `system_server`) | **Shizuku** (uid shell, tanpa root) |
+| Paparan maya | App sendiri `createVirtualDisplay(flags=PRESENTATION\|OWN_CONTENT_ONLY)` → *untrusted* | Sama, kemudian flag di-*patch* dalam system_server (TRUSTED, OWN_DISPLAY_GROUP, ALWAYS_UNLOCKED, OWN_FOCUS) | Dicipta oleh proses shell dengan flag **TRUSTED + OWN_DISPLAY_GROUP + ALWAYS_UNLOCKED + OWN_FOCUS terus**. Shell memegang `ADD_TRUSTED_DISPLAY`, jadi hook tidak diperlukan |
+| Lancar app | `am start --display N` melalui `su` | `ActivityTaskManagerService` melalui reflection dalam system_server | `am start --display N` + **pindah task sedia ada** (`moveRootTaskToDisplay`) supaya lagu/navigasi tidak restart |
+| Input | `input touchscreen tap/swipe` (kasar, tiada drag berterusan/pinch) + hook `injectInputEventToTarget` | `InputManagerService.injectInputEvent` dalam system_server | `InputManager(Global).injectInputEvent` sebagai shell (`INJECT_EVENTS`), MotionEvent penuh (oneway binder) |
+| Skrin telefon mati | Hook `PhoneWindowManager.shouldDispatchInputWhenNonInteractive` | Sama | `OWN_DISPLAY_GROUP` + `ALWAYS_UNLOCKED` + ping `userActivity` setiap 15 s |
+| Resize | `VirtualDisplay.resize` dengan debounce 80 ms | `ResizeCoordinator`: ditahan semasa drag, kemudian commit (60 ms) | Semasa drag hanya *fit-transform* bingkai (tanpa herotan); `resize()` sekali selepas lepas. DPI dikunci pada tinggi panel, jadi app **tidak direcreate** |
+| Pemasangan AA | Hook `getInstallerPackageName` → `com.android.vending` | Sama | Guna **KingInstaller** (installer = `com.android.vending`) atau AA "Unknown sources" |
+
+Kesimpulan: kedua-dua app rujukan memerlukan root dan LSPosed. Fungsi yang sama boleh dicapai dengan Shizuku kerana uid shell sudah memiliki kebenaran yang diperlukan (`ADD_TRUSTED_DISPLAY`, `ADD_ALWAYS_UNLOCKED_DISPLAY`, `INJECT_EVENTS`, `MANAGE_ACTIVITY_TASKS`, `INTERNAL_SYSTEM_WINDOW`). Teknik yang sama digunakan oleh `scrcpy --new-display`.
+
+## 2. Seni bina
+
+```
+Android Auto (gearhead)
+   │  bind CATEGORY_PROJECTION
+   ▼
+SplitCarService ─► SplitCarActivity ─► SplitLayout
+                                         ├─ PaneView (peta)  : TextureView ─┐ Surface
+                                         ├─ DividerView                      │
+                                         └─ PaneView (media) : TextureView ─┤
+                                                                            ▼  Binder (ISplitService)
+                                   Shizuku UserService (uid 2000 / root): SplitUserService
+                                     • DisplayManager.createVirtualDisplay(TRUSTED|OWN_GROUP|…)
+                                     • am start --display / moveRootTaskToDisplay
+                                     • InputManager.injectInputEvent(displayId)
+                                     • IWindowManager.setDisplayImePolicy(LOCAL)
+                                     • IPowerManager.userActivity(displayId)  (keep-awake)
+```
+
+| Fail | Peranan |
+|---|---|
+| `bridge/ISplitService.java` | Kontrak Binder, ditulis tangan (tanpa AIDL) |
+| `bridge/SplitUserService.java` | Enjin keistimewaan: berjalan dalam proses Shizuku |
+| `bridge/ShellBridge.java` | Klien: status Shizuku, kebenaran, bind/rebind servis |
+| `ui/PaneView.java` | Satu panel: TextureView ↔ VirtualDisplay, pemetaan sentuhan, resize |
+| `ui/SplitLayout.java` | Susun atur 2 panel, pembahagi, menu kawalan, pemilih app |
+| `car/SplitCarActivity.java` | Hos dalam Android Auto |
+| `MainActivity.java` | Tetapan di telefon, status, panduan dan log |
+| `PreviewActivity.java` | Uji di telefon tanpa kereta |
+
+## 3. Keperluan
+
+* Android 10+ (API 29). Disyorkan **Android 13+** untuk paparan maya yang kekal hidup walaupun telefon terkunci (`ALWAYS_UNLOCKED`).
+* [Shizuku](https://shizuku.rikka.app/) v13+, dimulakan melalui Wireless debugging (atau root).
+* Android Auto (wayarles atau kabel).
+* KingInstaller, *atau* "Unknown sources" diaktifkan dalam tetapan developer Android Auto.
+
+## 4. Pemasangan
+
+1. **Muat turun APK** dari tab *Releases* (pre-release `build-…`) atau *Actions → artifact* repo ini.
+2. **Pasang guna KingInstaller** dan pilih installer `com.android.vending`. Tanpa langkah ini Android Auto tidak akan paparkan app.
+3. **Shizuku:** Developer options → Wireless debugging → buka Shizuku → *Start*.
+4. Buka **SplitScreenX** di telefon → *Beri kebenaran* → semak status **✓ Sedia**.
+5. Pilih app untuk *Panel peta* dan *Panel media*, kemudian tekan *Pratonton di telefon* untuk uji.
+6. Android Auto → *Customize launcher* → tandakan **SplitScreenX**.
+7. Dalam kereta, buka SplitScreenX dari launcher AA.
+
+> **Developer options & app bank:** Shizuku (mod tanpa root) memerlukan Wireless debugging untuk dimulakan. Pada banyak peranti, Shizuku terus berjalan selepas Developer options dimatikan, sehingga telefon reboot. Tingkah laku ini berbeza ikut vendor/ROM, jadi uji pada peranti anda sendiri. Langkah KingInstaller pula tidak memerlukan Developer options.
+
+## 5. Penggunaan dalam kereta
+
+| Tindakan | Cara |
+|---|---|
+| Ubah saiz | Seret pembahagi (snap 1/3, 1/2, 2/3) |
+| Menu | Ketik pembahagi |
+| Back dalam app | Butang Back kereta (ke panel terakhir disentuh) atau Menu → ◀ Back |
+| Tukar app | Menu → ⇄ Tukar app |
+| App tertutup / hilang | Panel akan papar "Buka semula" secara automatik |
+| Skrin penuh satu panel | Menu → ⛶ Skrin penuh; tekan **⧉ Pisah** untuk kembali |
+| Tukar sisi peta | Menu → ⇆ Tukar kiri/kanan |
+
+## 6. Bina sendiri
+
+GitHub Actions (`.github/workflows/build.yml`) membina `assembleRelease` setiap push, kemudian memuat naik artifact dan pre-release.
+
+Secara lokal (Android SDK + JDK 17):
+
+```bash
+./gradlew assembleRelease
+# output: app/build/outputs/apk/release/SplitScreenX-1.0.0-release.apk
+```
+
+* `aauto.aar` (SDK Android Auto tidak rasmi) **tidak disimpan dalam repo**. Ia dimuat turun semasa build dari projek Fermata (commit dipin) dan disahkan dengan SHA-256 (`app/aauto.gradle`).
+* **Kunci tandatangan:** `app/sideload.jks` ialah kunci awam "sideload" supaya kemas kini boleh dipasang di atas versi lama. Untuk kunci peribadi, tetapkan repo secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`, atau sediakan `keystore.properties` secara lokal.
+
+## 7. Had yang diketahui (jujur)
+
+| Isu | Sebab | Mitigasi |
+|---|---|---|
+| Sesetengah app enggan di paparan kedua (contoh: DRM/`FLAG_SECURE` → skrin hitam untuk Netflix) | Dasar app sendiri | Guna app alternatif (NewPipe/ReVanced/Fermata) |
+| App yang sudah terbuka di telefon tidak berpindah | Launch mode `singleTask` / vendor ROM | Tetapan "Pindahkan app…" + "Paksa mula semula", atau Menu → ⟲ Paksa mula |
+| Panel hitam bila telefon terkunci (Android 10–12) | Flag `ALWAYS_UNLOCKED`/`OWN_DISPLAY_GROUP` hanya ada pada API 31/33+ | Biarkan telefon tidak berkunci, atau guna Android 13+ |
+| Shizuku hilang selepas reboot | Reka bentuk Shizuku (mod adb) | Mulakan semula Shizuku |
+| AA versi baharu menyekat app projection pihak ketiga | Polisi Google | Pastikan installer = Play Store (KingInstaller) |
+| Multi-touch / pinch | Bergantung pada skrin kereta (kebanyakannya single-touch) | Guna butang zoom dalam app peta |
+
+## 8. Keselamatan & undang-undang
+
+* **Tonton video hanya ketika kenderaan berhenti.** Pemandu bertanggungjawab mematuhi undang-undang jalan raya tempatan.
+* App ini memintas sekatan Android Auto untuk kegunaan peribadi. Ia bukan produk Google dan tiada kaitan dengan Google.
+* `aauto-sdk` ialah SDK Google tidak rasmi (asalnya diedarkan oleh projek komuniti, kemudian ditarik balik atas permintaan Google). Ia tidak diedarkan semula dalam repo ini.
