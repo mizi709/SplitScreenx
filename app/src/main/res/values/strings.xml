@@ -96,6 +96,7 @@
     <string name="opt_nav_width">Map pane size</string>
     <string name="opt_note_next_session">UI size, resolution and performance apply to the next session (leave and reopen SplitScreenX in Android Auto).</string>
     <string name="opt_resolution">Render resolution (lower = smoother, cooler)</string>
+    <string name="opt_show_fps">Show measured fps in each pane (diagnostics)</string>
     <string name="opt_ui_size_media">UI size in the media pane</string>
     <string name="opt_ui_size_nav">UI size in the map pane</string>
     <string name="pane_closed">%1$s was closed.</string>
@@ -111,9 +112,9 @@
     <string name="pane_warn_elsewhere">It opened on the phone screen instead.</string>
     <string name="pane_warn_not_shown">It is slow to start or refused this display.</string>
     <string name="panel_hint">Drag the divider to resize • Tap the divider for this menu • The car Back button goes to the pane touched last.</string>
-    <string name="perf_balanced">Balanced: frame rate follows the screen (car stream ~30 fps, phone preview up to 60), full resolution (recommended)</string>
-    <string name="perf_eco" formatted="false">Cool: 30 fps, 75% resolution</string>
-    <string name="perf_max">Maximum: no frame-rate cap (hottest)</string>
+    <string name="perf_balanced">Balanced: 60 fps, full resolution — smooth, also in the car (recommended)</string>
+    <string name="perf_eco" formatted="false">Cool: 30 fps, 75% resolution (least heat, less smooth)</string>
+    <string name="perf_max" formatted="false">Maximum: 60 fps, sharper 125% resolution (hottest)</string>
     <string name="perf_title">Performance mode (reduces phone heat):</string>
     <string name="picker_car_only_video">⚠ video only on its own AA screen</string>
     <string name="picker_for_map">Choose an app for the map pane</string>
@@ -132,7 +133,7 @@
     <string name="side_left">Left</string>
     <string name="side_right">Right</string>
     <string name="side_top">Top</string>
-    <string name="sim_banner">Car simulation %1$s • 30 fps • no Android Auto connection: apps behave as if not in a car</string>
+    <string name="sim_banner">Car simulation %1$s • no Android Auto connection: apps behave as if not in a car</string>
     <string name="sim_fullhd">large Full HD</string>
     <string name="sim_hd">most common</string>
     <string name="sim_portrait">vertical (portrait) screen</string>
@@ -143,7 +144,7 @@
     <string name="status_shizuku_missing">Shizuku is not installed.</string>
     <string name="store_prompt_body">This app was installed normally, so Android Auto hides it from \"Customize launcher\". Fix it now? Shizuku will reinstall it as the Play Store (same as KingInstaller). Afterwards, disconnect and reconnect Android Auto.</string>
     <string name="store_prompt_title">Android Auto cannot see this app yet</string>
-    <string name="test_hint">The preview runs the same split screen on the phone (any orientation). Car simulation imitates a head unit (size, density, Android Auto rail, 30 fps) to check layout and performance; apps that detect Android Auto still need the car or the Desktop Head Unit (DHU). Drag the divider to resize, tap it for the menu.</string>
+    <string name="test_hint">The preview runs the same split screen on the phone (any orientation). Car simulation imitates a head unit (size, density, Android Auto rail, car render path) to check layout and performance; apps that detect Android Auto still need the car or the Desktop Head Unit (DHU). Drag the divider to resize, tap it for the menu.</string>
     <string name="test_pattern_text">SplitScreenX VIDEO TEST\nMoving colour bars = video / map layers work.\nPress Back to exit.</string>
     <string name="thermal_label">Phone temperature: %1$s</string>
     <string name="thermal_light">warm</string>

@@ -134,7 +134,16 @@ public final class Prefs {
 
     /** Effective render scale = resolution slider x performance preset. */
     public float effectiveResolution(int perfMode) {
-        return resolution() * (perfMode == PERF_ECO ? 0.75f : 1f);
+        return resolution() * (perfMode == PERF_ECO ? 0.75f : perfMode == PERF_MAX ? 1.25f : 1f);
+    }
+
+    /** Small measured-fps label in each pane (diagnostics). */
+    public boolean showFps() {
+        return sp.getBoolean("show_fps", false);
+    }
+
+    public void setShowFps(boolean v) {
+        sp.edit().putBoolean("show_fps", v).apply();
     }
 
     // ------------------------------------------------------------------ behaviour

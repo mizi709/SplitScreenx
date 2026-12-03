@@ -238,6 +238,14 @@ Kad "4. Uji tanpa kereta" → **🚗 Simulasi kereta** → pilih profil skrin:
 * Panel guna laluan kereta (`car=true`): **30 fps** seperti stream AA, dan render standard (TextureView), kerana penskalaan view pada SurfaceView tidak boleh dipercayai pada semua versi.
 * **Had:** sambungan Android Auto tidak disimulasikan. App yang mengesan AA (mod companion Waze, YT Auto) berkelakuan seperti tiada kereta. Untuk itu, gunakan kereta atau **Desktop Head Unit (DHU)**.
 
+### v1.6.1: lag peta direplikasi dalam simulasi & dibetulkan
+
+Log simulasi menunjukkan `fps=30 std`, iaitu keadaan yang sama seperti dalam kereta, dan lag yang sama berlaku. Simulasi mereplikasi masalah sebenar.
+
+* **Punca:** sumber 30 Hz (paparan maya) disampel oleh penerima 30 Hz yang tidak segerak (window → paparan projeksi → encoder AA). Fasa hanyut menyebabkan bingkai berulang lalu terlangkau (tersentak). App juga memproses sentuhan hanya setiap 33 ms.
+* **Pembetulan:** mod **Seimbang = 60 Hz** juga dalam kereta, iaitu 2× kadar sampel encoder, jadi setiap sampel mendapat bingkai baharu (≤ 16 ms). **Jimat** = 30 Hz / 75%. **Maksimum** = 60 Hz / resolusi 125%. Mod Jimat automatik bila panas masih aktif.
+* **Meter FPS** (tetapan → "Tunjuk fps sebenar"): label `diterima / diminta fps` pada setiap panel (mod standard), dan purata dilog setiap 30 s. Log paparan turut merekod `aa=<fps>` yang dilaporkan Android Auto.
+
 ## 8. Had yang diketahui (jujur)
 
 | Isu | Sebab | Mitigasi |

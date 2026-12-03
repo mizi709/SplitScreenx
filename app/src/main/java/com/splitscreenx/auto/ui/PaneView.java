@@ -124,6 +124,13 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
     private long gestureDownTime;
     private float lastX, lastY;
 
+    // measured frame rate (TextureView output): frames received from the virtual display
+    private final TextView fpsLabel;
+    private int framesThisSecond;
+    private int fpsLogTicks;
+    private int fpsLogSum;
+    private final Runnable fpsTick = this::fpsTick;
+
     private final Runnable commitResize = this::commitResize;
     private final Runnable resetTransform = this::doResetTransform;
     private final Runnable poll = this::poll;
@@ -211,6 +218,16 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
         overlay.addView(overlayButton2, blp2);
 
         addView(overlay, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+
+        fpsLabel = Ui.text(context, "", 12, 0xFF7CFC9A);
+        fpsLabel.setBackgroundColor(0xA0000000);
+        int fp = Ui.dp(context, 4);
+        fpsLabel.setPadding(fp, fp / 2, fp, fp / 2);
+        fpsLabel.setVisibility(GONE);
+        LayoutParams flp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM | Gravity.START);
+        flp.setMargins(Ui.dp(context, 6), 0, 0, Ui.dp(context, 6));
+        addView(fpsLabel, flp);
         component = prefs.component(slot);
         targetUser = prefs.user(slot);
         showOverlay(t(R.string.pane_starting), null, null, null, false);
@@ -267,18 +284,11 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
      * preview on a 120 Hz screen) looks laggy.
      */
     private int requestedFps(int perf) {
-        if (perf == Prefs.PERF_ECO) return 30;
-        if (perf == Prefs.PERF_MAX) return 0; // display default
-        int host = hostFps;
-        if (host <= 0) {
-            if (car) {
-                host = 30; // Android Auto's usual stream rate until it tells us otherwise
-            } else {
-                android.view.Display d = getDisplay();
-                host = d != null ? Math.round(d.getRefreshRate()) : 60;
-            }
-        }
-        return Math.max(24, Math.min(60, host));
+        // Cool: 30. Otherwise 60, also in the car where Android Auto encodes ~30 fps: a 30 Hz
+        // source sampled by an unsynchronised 30 Hz encoder repeats and skips frames (visible
+        // stutter, as reproduced in the car simulation) and apps handle touch only every 33 ms.
+        // At 60 Hz every sample gets a fresh frame (<= 16 ms old).
+        return perf == Prefs.PERF_ECO ? 30 : 60;
     }
 
     // ------------------------------------------------------------------ lifecycle
@@ -290,10 +300,40 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
         bridge.evaluate();
         ensureSession();
         schedulePoll();
+        main.removeCallbacks(fpsTick);
+        if (prefs.showFps()) {
+            fpsLabel.setVisibility(VISIBLE);
+            main.postDelayed(fpsTick, 1000);
+        } else {
+            fpsLabel.setVisibility(GONE);
+        }
+    }
+
+    private void fpsTick() {
+        if (!active || released) return;
+        int n = framesThisSecond;
+        framesThisSecond = 0;
+        int req = requestedFps(sessionPerf);
+        if (texture != null) {
+            fpsLabel.setText(n + " / " + req + " fps");
+            if (displayId > 0 && !hidden) {
+                fpsLogSum += n;
+                if (++fpsLogTicks >= 30) {
+                    L.i("Pane " + slot + ": measured " + (fpsLogSum / fpsLogTicks) + " fps (requested " + req + ")");
+                    fpsLogTicks = 0;
+                    fpsLogSum = 0;
+                }
+            }
+        } else {
+            // SurfaceView frames go straight to the system compositor: not countable here
+            fpsLabel.setText(req + " fps (fast)");
+        }
+        main.postDelayed(fpsTick, 1000);
     }
 
     public void onHostPause() {
         active = false;
+        main.removeCallbacks(fpsTick);
         cancelGesture();
         main.removeCallbacks(poll);
     }
@@ -310,6 +350,7 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
         main.removeCallbacks(poll);
         main.removeCallbacks(commitResize);
         main.removeCallbacks(resetTransform);
+        main.removeCallbacks(fpsTick);
         cancelGesture();
         final int id = displayId;
         displayId = -1;
@@ -491,6 +532,7 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
         L.i("Pane " + slot + ": display " + id + " " + vdW + "x" + vdH + "@" + dpi
                 + " (" + (vdW * 160 / dpi) + "x" + (vdH * 160 / dpi) + "dp) perf=" + sessionPerf
                 + " fps=" + requestedFps(sessionPerf) + (fast ? " fast" : " std")
+                + (hostFps > 0 ? " aa=" + hostFps : "")
                 + " (" + result + ")");
         if (surface == null || hidden) {
             // surface vanished meanwhile / pane hidden; keep the display running headless
@@ -773,6 +815,7 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
 
     @Override
     public void onSurfaceTextureUpdated(SurfaceTexture st) {
+        framesThisSecond++;
         if (pendingTransformReset && ++framesSinceResize >= 2) {
             main.removeCallbacks(resetTransform);
             resetTransform.run();
