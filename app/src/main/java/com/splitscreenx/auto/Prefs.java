@@ -137,6 +137,15 @@ public final class Prefs {
         return resolution() * (perfMode == PERF_ECO ? 0.75f : perfMode == PERF_MAX ? 1.25f : 1f);
     }
 
+    /** Experimental: private virtual displays (not discoverable by other apps). */
+    public boolean privateDisplays() {
+        return sp.getBoolean("private_displays", false);
+    }
+
+    public void setPrivateDisplays(boolean v) {
+        sp.edit().putBoolean("private_displays", v).apply();
+    }
+
     /** Small measured-fps label in each pane (diagnostics). */
     public boolean showFps() {
         return sp.getBoolean("show_fps", false);

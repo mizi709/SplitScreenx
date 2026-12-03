@@ -18,7 +18,7 @@ import android.view.Surface;
 public interface ISplitService extends IInterface {
 
     String DESCRIPTOR = "com.splitscreenx.auto.bridge.ISplitService";
-    int PROTOCOL_VERSION = 7;
+    int PROTOCOL_VERSION = 8;
 
     /** Shizuku sends this code when the user service must exit. */
     int TX_DESTROY = 16777115;
@@ -39,6 +39,7 @@ public interface ISplitService extends IInterface {
     int TX_INSTALL_APK = IBinder.FIRST_CALL_TRANSACTION + 13;
     int TX_LIST_OTHER_USER_APPS = IBinder.FIRST_CALL_TRANSACTION + 14;
     int TX_INSTALL_RESULT = IBinder.FIRST_CALL_TRANSACTION + 15;
+    int TX_TOP_ACTIVITY = IBinder.FIRST_CALL_TRANSACTION + 16;
 
     // carMode ops
     int CAR_MODE_QUERY = 0;
@@ -51,6 +52,8 @@ public interface ISplitService extends IInterface {
     int DISPLAY_OPT_FPS_30 = 4;             // cap the display at 30 Hz (Android 14+): less GPU work / heat
     /** Requested refresh rate in bits 8..15 of the options (0 = display default). Android 14+. */
     int DISPLAY_OPT_FPS_SHIFT = 8;
+    /** Private (non-public) display: other apps cannot discover it or open their activities on it. */
+    int DISPLAY_OPT_PRIVATE = 8;
 
     // launch options
     int LAUNCH_OPT_MOVE_EXISTING = 1; // move an already running task of the app onto the display
@@ -72,6 +75,12 @@ public interface ISplitService extends IInterface {
     void releaseDisplay(int displayId) throws RemoteException;
 
     String launch(int displayId, String component, int userId, int options) throws RemoteException;
+
+    /**
+     * @return "component|userId" of the activity on top of the display, "" if the display is
+     * empty, "?" if unknown. Lets the app log when e.g. Waze swaps its screen during navigation.
+     */
+    String topActivity(int displayId) throws RemoteException;
 
     /** @return package on top of the display, "" if the display is empty, "?" if unknown. */
     String topPackage(int displayId) throws RemoteException;
@@ -208,6 +217,13 @@ public interface ISplitService extends IInterface {
                     int user = data.readInt();
                     int opts = data.readInt();
                     String r = launch(id, comp, user, opts);
+                    reply.writeNoException();
+                    reply.writeString(r);
+                    return true;
+                }
+                case TX_TOP_ACTIVITY: {
+                    data.enforceInterface(DESCRIPTOR);
+                    String r = topActivity(data.readInt());
                     reply.writeNoException();
                     reply.writeString(r);
                     return true;
@@ -416,6 +432,21 @@ public interface ISplitService extends IInterface {
                 d.writeInt(userId);
                 d.writeInt(options);
                 remote.transact(TX_LAUNCH, d, r, 0);
+                r.readException();
+                return r.readString();
+            } finally {
+                d.recycle();
+                r.recycle();
+            }
+        }
+
+        @Override
+        public String topActivity(int displayId) throws RemoteException {
+            Parcel d = Parcel.obtain(), r = Parcel.obtain();
+            try {
+                d.writeInterfaceToken(DESCRIPTOR);
+                d.writeInt(displayId);
+                remote.transact(TX_TOP_ACTIVITY, d, r, 0);
                 r.readException();
                 return r.readString();
             } finally {

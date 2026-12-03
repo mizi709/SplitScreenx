@@ -116,6 +116,7 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
     private boolean pendingForce;
     private boolean hidden;
     private int framesSinceResize;
+    private volatile String lastTopActivity;
 
     // touch forwarding state (reused objects: no allocation per touch event)
     private final MotionEvent.PointerProperties[] props = new MotionEvent.PointerProperties[MAX_POINTERS];
@@ -466,6 +467,7 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
         final int w0 = vdW, h0 = vdH, dpi0 = dpi;
         int opts = (prefs.imeOnCar() ? ISplitService.DISPLAY_OPT_IME_LOCAL : 0)
                 | (prefs.closeOnExit() ? ISplitService.DISPLAY_OPT_DESTROY_ON_RELEASE : 0)
+                | (prefs.privateDisplays() ? ISplitService.DISPLAY_OPT_PRIVATE : 0)
                 | (requestedFps(sessionPerf) << ISplitService.DISPLAY_OPT_FPS_SHIFT);
         final boolean hideCarMode = prefs.hideCarMode();
         showOverlay(t(R.string.pane_opening, label()), AppList.icon(getContext(), component), null, null, false);
@@ -616,7 +618,19 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
         run(() -> {
             String top;
             try {
-                top = svc.topPackage(id);
+                String act = svc.topActivity(id);
+                if (act != null && !act.isEmpty() && !"?".equals(act) && !act.equals(lastTopActivity)) {
+                    // e.g. Waze switching to another screen when navigation starts
+                    L.i("Pane " + slot + ": top activity " + act.replace('|', ' ') + " (u)");
+                    lastTopActivity = act;
+                }
+                if (act == null || "?".equals(act)) top = act;
+                else if (act.isEmpty()) top = "";
+                else {
+                    String comp = act.substring(0, act.indexOf('|') >= 0 ? act.indexOf('|') : act.length());
+                    int slash = comp.indexOf('/');
+                    top = slash > 0 ? comp.substring(0, slash) : comp;
+                }
             } catch (Exception e) {
                 return;
             }

@@ -95,6 +95,7 @@
     <string name="opt_nav_first">Map pane first (left, or top on portrait screens)</string>
     <string name="opt_nav_width">Map pane size</string>
     <string name="opt_note_next_session">UI size, resolution and performance apply to the next session (leave and reopen SplitScreenX in Android Auto).</string>
+    <string name="opt_private_displays">Experimental: private pane displays (try if Waze shows a turn list instead of the map; reopen the pane after changing)</string>
     <string name="opt_resolution">Render resolution (lower = smoother, cooler)</string>
     <string name="opt_show_fps">Show measured fps in each pane (diagnostics)</string>
     <string name="opt_ui_size_media">UI size in the media pane</string>

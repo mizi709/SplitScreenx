@@ -176,7 +176,7 @@ public class SplitUserService extends ISplitService.Stub {
         if ((options & DISPLAY_OPT_DESTROY_ON_RELEASE) != 0) base |= VD_DESTROY_CONTENT_ON_REMOVAL;
         // Before Android 13 there is no ALWAYS_UNLOCKED: a PUBLIC display would get SystemUI's
         // keyguard presentation (big clock) over the pane whenever the phone locks. Keep it private.
-        int pub = Build.VERSION.SDK_INT >= 33 ? VD_PUBLIC : 0;
+        int pub = Build.VERSION.SDK_INT >= 33 && (options & DISPLAY_OPT_PRIVATE) == 0 ? VD_PUBLIC : 0;
         int full = base | pub | VD_TRUSTED;
         if (Build.VERSION.SDK_INT >= 31) full |= VD_OWN_DISPLAY_GROUP;
         if (Build.VERSION.SDK_INT >= 33) full |= VD_ALWAYS_UNLOCKED | VD_TOUCH_FEEDBACK_DISABLED;
@@ -186,8 +186,12 @@ public class SplitUserService extends ISplitService.Stub {
         a.add(full);
         a.add(full & ~VD_OWN_FOCUS);
         a.add(full & ~VD_INDEPENDENT);
-        a.add(base | VD_PUBLIC | VD_TRUSTED);
-        a.add(base | VD_PUBLIC);
+        if (pub != 0) {
+            a.add(base | VD_PUBLIC | VD_TRUSTED);
+            a.add(base | VD_PUBLIC);
+        } else {
+            a.add(base | VD_TRUSTED);
+        }
         a.add(base);
         a.add(VD_PRESENTATION | VD_OWN_CONTENT_ONLY);
         List<Integer> out = new ArrayList<>();
@@ -481,6 +485,24 @@ public class SplitUserService extends ISplitService.Stub {
             SystemClock.sleep(250);
         }
         return false;
+    }
+
+    @Override
+    public String topActivity(int displayId) {
+        try {
+            String best = "";
+            for (Object info : rootTasksOn(displayId)) {
+                if (intField(info, "displayId", -1) != displayId) continue;
+                ComponentName top = (ComponentName) field(info, "topActivity");
+                if (top == null) continue;
+                String v = top.flattenToShortString() + "|" + intField(info, "userId", -1);
+                if (boolField(info, "visible", true)) return v;
+                if (best.isEmpty()) best = v;
+            }
+            return best;
+        } catch (Throwable t) {
+            return "?";
+        }
     }
 
     @Override

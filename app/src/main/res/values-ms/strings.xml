@@ -94,6 +94,7 @@
     <string name="opt_nav_first">Panel peta dahulu (kiri, atau atas pada skrin potret)</string>
     <string name="opt_nav_width">Saiz panel peta</string>
     <string name="opt_note_next_session">Saiz UI, resolusi dan prestasi berkuat kuasa pada sesi seterusnya (keluar &amp; masuk semula SplitScreenX di Android Auto).</string>
+    <string name="opt_private_displays">Eksperimen: paparan panel peribadi (cuba jika Waze tunjuk senarai belokan bukan peta; buka semula panel selepas tukar)</string>
     <string name="opt_resolution">Resolusi render (rendah = lebih lancar, sejuk)</string>
     <string name="opt_show_fps">Tunjuk fps sebenar dalam setiap panel (diagnostik)</string>
     <string name="opt_ui_size_media">Saiz UI dalam panel media</string>

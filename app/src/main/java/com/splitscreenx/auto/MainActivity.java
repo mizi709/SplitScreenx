@@ -583,6 +583,7 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
         c.addView(toggle(t(R.string.opt_auto_force), prefs.autoForce(), prefs::setAutoForce), topLp(6));
         c.addView(toggle(t(R.string.opt_close_on_exit), prefs.closeOnExit(), prefs::setCloseOnExit), topLp(6));
         c.addView(toggle(t(R.string.opt_car_mode), prefs.hideCarMode(), prefs::setHideCarMode), topLp(6));
+        c.addView(toggle(t(R.string.opt_private_displays), prefs.privateDisplays(), prefs::setPrivateDisplays), topLp(6));
         c.addView(Ui.text(this, t(R.string.opt_note_next_session), 12, Ui.TEXT_DIM), topLp(8));
         return c;
     }

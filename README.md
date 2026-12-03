@@ -246,6 +246,16 @@ Log simulasi menunjukkan `fps=30 std`, iaitu keadaan yang sama seperti dalam ker
 * **Pembetulan:** mod **Seimbang = 60 Hz** juga dalam kereta, iaitu 2× kadar sampel encoder, jadi setiap sampel mendapat bingkai baharu (≤ 16 ms). **Jimat** = 30 Hz / 75%. **Maksimum** = 60 Hz / resolusi 125%. Mod Jimat automatik bila panas masih aktif.
 * **Meter FPS** (tetapan → "Tunjuk fps sebenar"): label `diterima / diminta fps` pada setiap panel (mod standard), dan purata dilog setiap 30 s. Log paparan turut merekod `aa=<fps>` yang dilaporkan Android Auto.
 
+### v1.6.2: diagnostik Waze "senarai belokan, tiada peta"
+
+Waze di panel kecil memaparkan senarai **NEXT TURNS / REPORTS AHEAD** dan bukan peta. Google Maps pada panel yang sama memaparkan peta. Punca belum disahkan.
+
+* **Hipotesis A:** Waze bertukar ke paparan senarai apabila ia mengesan sambungan Android Auto (klon pengguna lain tetap berkongsi sambungan AA telefon). Jika benar, simulasi kereta tanpa AA sepatutnya memaparkan **peta**.
+* **Hipotesis B:** Waze memaparkan senarai pada paparan sekunder/maya atau pada saiz panel tertentu, tanpa mengira AA. Jika benar, simulasi juga memaparkan **senarai**.
+* **Diagnostik baharu:** log `Pane N: top activity <komponen> <user>` setiap kali skrin teratas dalam panel berubah. Log ini menunjukkan sama ada senarai itu activity berasingan atau sebahagian peta utama Waze.
+* **Pilihan eksperimen:** "Paparan panel peribadi" mencipta paparan maya tanpa `PUBLIC`, jadi app lain tidak dapat mengesannya melalui `DisplayManager`. Pilihan ini lalai OFF dan berkuat kuasa selepas panel dibuka semula.
+* Protokol bridge dinaikkan ke 8 (transaksi baharu `topActivity`). Bridge lama dimulakan semula secara automatik.
+
 ## 8. Had yang diketahui (jujur)
 
 | Isu | Sebab | Mitigasi |
