@@ -59,6 +59,15 @@
     <string name="card_status">1. Status Shizuku</string>
     <string name="card_test">4. Uji tanpa kereta</string>
     <string name="checking_apk">Menyemak APK…</string>
+    <string name="clone_auto_body">Waze menunjukkan senarai belokan dan bukan peta apabila ia nampak sambungan Android Auto. state=2 bermaksud bersambung (semak semasa telefon bersambung ke kereta), state=0 tidak bersambung, aa=installed/absent bermaksud Android Auto wujud dalam profil itu.\n\nPengguna utama: %1$s\nProfil klon %2$d: %3$s\n\nMembuang Android Auto daripada profil klon sahaja (Android Auto untuk kereta tidak disentuh, boleh dipulihkan di sini) mungkin menyembunyikan sambungan daripada klon Waze. Selepas itu tekan Force start pada panel peta. Eksperimen.</string>
+    <string name="clone_auto_button">Klon &amp; Android Auto (baiki senarai belokan Waze)…</string>
+    <string name="clone_auto_done">Selesai: %1$s. Sekarang tekan Force start pada panel peta.</string>
+    <string name="clone_auto_failed">Gagal: %1$s</string>
+    <string name="clone_auto_remove">Buang dari profil klon</string>
+    <string name="clone_auto_restore">Pulihkan dalam profil klon</string>
+    <string name="clone_auto_title">Klon &amp; Android Auto</string>
+    <string name="clone_checking">Menyemak apa yang dilihat setiap profil…</string>
+    <string name="clone_none">Pilih app klon dahulu ([Dual apps] / [Profil]) untuk salah satu panel.</string>
     <string name="copied">Disalin.</string>
     <string name="disclaimer_accept">Saya faham &amp; setuju</string>
     <string name="disclaimer_body">SplitScreenX memaparkan app telefon (termasuk video) di skrin kereta melalui Android Auto tanpa had kelajuan dari pihak app ini.\n\n• Paparan video bertujuan untuk penumpang.\n• Pemandu menanggung sepenuhnya risiko dan tanggungjawab penggunaan semasa kenderaan bergerak, termasuk pematuhan undang-undang jalan raya.\n• Pembangun tidak bertanggungjawab atas sebarang kemalangan, saman atau kerosakan.\n\nTeruskan hanya jika anda bersetuju.</string>

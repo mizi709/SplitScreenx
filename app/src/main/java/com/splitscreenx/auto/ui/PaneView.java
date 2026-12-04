@@ -659,6 +659,8 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
         launching = false;
         launchedAt = SystemClock.uptimeMillis();
         L.i("Pane " + slot + ": launch " + comp + " user=" + user + " -> " + result);
+        logCarConnection(user);
+        if (user != 0) logCarConnection(0); // main user, for comparison
         if (pendingLaunch) {
             boolean f = pendingForce;
             pendingLaunch = false;
@@ -677,6 +679,25 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
             showOverlay(t(R.string.pane_launch_failed, label(), shorten(result)), icon, t(R.string.action_retry),
                     () -> launchCurrent(false), true);
         }
+    }
+
+    private final java.util.Set<Integer> carConnLogged = new java.util.HashSet<>();
+
+    /**
+     * Logs once per user and app session what that user's apps see of the Android Auto
+     * connection (Waze shows its turn list instead of the map while it sees one).
+     */
+    private void logCarConnection(int user) {
+        if (!car || !carConnLogged.add(user)) return; // once per user and car session
+        final ISplitService svc = bridge.service();
+        if (svc == null) return;
+        run(() -> {
+            try {
+                L.i("Android Auto connection seen by apps of user " + user + ": " + svc.carConnection(user));
+            } catch (Exception e) {
+                L.w("carConnection: " + e);
+            }
+        });
     }
 
     private void schedulePoll() {

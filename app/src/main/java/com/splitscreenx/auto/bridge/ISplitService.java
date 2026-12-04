@@ -18,7 +18,7 @@ import android.view.Surface;
 public interface ISplitService extends IInterface {
 
     String DESCRIPTOR = "com.splitscreenx.auto.bridge.ISplitService";
-    int PROTOCOL_VERSION = 8;
+    int PROTOCOL_VERSION = 9;
 
     /** Shizuku sends this code when the user service must exit. */
     int TX_DESTROY = 16777115;
@@ -40,6 +40,8 @@ public interface ISplitService extends IInterface {
     int TX_LIST_OTHER_USER_APPS = IBinder.FIRST_CALL_TRANSACTION + 14;
     int TX_INSTALL_RESULT = IBinder.FIRST_CALL_TRANSACTION + 15;
     int TX_TOP_ACTIVITY = IBinder.FIRST_CALL_TRANSACTION + 16;
+    int TX_CAR_CONNECTION = IBinder.FIRST_CALL_TRANSACTION + 17;
+    int TX_AUTO_FOR_USER = IBinder.FIRST_CALL_TRANSACTION + 18;
 
     // carMode ops
     int CAR_MODE_QUERY = 0;
@@ -81,6 +83,19 @@ public interface ISplitService extends IInterface {
      * empty, "?" if unknown. Lets the app log when e.g. Waze swaps its screen during navigation.
      */
     String topActivity(int displayId) throws RemoteException;
+
+    /**
+     * What apps of this Android user learn about Android Auto: the androidx.car.app
+     * CarConnection provider (0 = not connected, 2 = projection) and whether Android Auto is
+     * installed for that user. Apps such as Waze change their phone UI while connected.
+     */
+    String carConnection(int userId) throws RemoteException;
+
+    /**
+     * Removes (present=false) or restores Android Auto for a secondary user only (Dual apps /
+     * work profile), so its app clones stop seeing the car connection. Refused for user 0.
+     */
+    String setAutoForUser(int userId, boolean present) throws RemoteException;
 
     /** @return package on top of the display, "" if the display is empty, "?" if unknown. */
     String topPackage(int displayId) throws RemoteException;
@@ -217,6 +232,21 @@ public interface ISplitService extends IInterface {
                     int user = data.readInt();
                     int opts = data.readInt();
                     String r = launch(id, comp, user, opts);
+                    reply.writeNoException();
+                    reply.writeString(r);
+                    return true;
+                }
+                case TX_CAR_CONNECTION: {
+                    data.enforceInterface(DESCRIPTOR);
+                    String r = carConnection(data.readInt());
+                    reply.writeNoException();
+                    reply.writeString(r);
+                    return true;
+                }
+                case TX_AUTO_FOR_USER: {
+                    data.enforceInterface(DESCRIPTOR);
+                    int u = data.readInt();
+                    String r = setAutoForUser(u, data.readInt() != 0);
                     reply.writeNoException();
                     reply.writeString(r);
                     return true;
@@ -432,6 +462,37 @@ public interface ISplitService extends IInterface {
                 d.writeInt(userId);
                 d.writeInt(options);
                 remote.transact(TX_LAUNCH, d, r, 0);
+                r.readException();
+                return r.readString();
+            } finally {
+                d.recycle();
+                r.recycle();
+            }
+        }
+
+        @Override
+        public String carConnection(int userId) throws RemoteException {
+            Parcel d = Parcel.obtain(), r = Parcel.obtain();
+            try {
+                d.writeInterfaceToken(DESCRIPTOR);
+                d.writeInt(userId);
+                remote.transact(TX_CAR_CONNECTION, d, r, 0);
+                r.readException();
+                return r.readString();
+            } finally {
+                d.recycle();
+                r.recycle();
+            }
+        }
+
+        @Override
+        public String setAutoForUser(int userId, boolean present) throws RemoteException {
+            Parcel d = Parcel.obtain(), r = Parcel.obtain();
+            try {
+                d.writeInterfaceToken(DESCRIPTOR);
+                d.writeInt(userId);
+                d.writeInt(present ? 1 : 0);
+                remote.transact(TX_AUTO_FOR_USER, d, r, 0);
                 r.readException();
                 return r.readString();
             } finally {

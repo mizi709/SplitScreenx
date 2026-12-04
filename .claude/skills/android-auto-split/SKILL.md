@@ -32,6 +32,7 @@ The CarView and AACast reference APKs use the same model, with root and LSPosed 
 - **YT Auto:** video only in its own car activity. Field message: "it plays when you open YT Auto in the car". This cannot be fixed.
 - **Waze:** pane shows "NEXT TURNS / REPORTS AHEAD" instead of the map. *Unverified cause:* Android Auto connection detection, or secondary-display or size behaviour. v1.6.2 logs `Pane N: top activity …`.
 - **Google Maps phone UI:** works in a pane.
+- Waze evidence (car test 2026-12-04): top activity is `com.waze/.MainActivity` for both user 0 and the Dual apps clone, so the turn list is a state inside Waze's main activity. Google Maps works in the same pane. Waze users report that the phone opens the turn list by tapping the top banner, and that the phone shows "Reports Ahead" while CarPlay is active. Next check: `Android Auto connection seen by apps of user N: state=…` in the log (bridge `carConnection`, provider `androidx.car.app.connection`).
 
 ## 3. Rule for "plays directly in Android Auto"
 

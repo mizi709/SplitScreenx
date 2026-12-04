@@ -487,6 +487,36 @@ public class SplitUserService extends ISplitService.Stub {
         return false;
     }
 
+    private static final String GEARHEAD = "com.google.android.projection.gearhead";
+
+    @Override
+    public String carConnection(int userId) {
+        String u = String.valueOf(userId);
+        String q = execTimeout(8, "/system/bin/content", "query", "--user", u,
+                "--uri", "content://androidx.car.app.connection", "--projection", "CarConnectionState");
+        java.util.regex.Matcher m = Pattern.compile("CarConnectionState=(-?\\d+)").matcher(q);
+        String state = m.find() ? m.group(1) : "?";
+        String path = execTimeout(8, "/system/bin/pm", "path", "--user", u, GEARHEAD);
+        boolean installed = path.contains("package:");
+        String r = "state=" + state + " aa=" + (installed ? "installed" : "absent")
+                + (state.equals("?") ? " (" + q.trim().replace('\n', ' ') + ")" : "");
+        if (r.length() > 300) r = r.substring(0, 300);
+        log("I", "carConnection user " + userId + ": " + r);
+        return r;
+    }
+
+    @Override
+    public String setAutoForUser(int userId, boolean present) {
+        if (userId <= 0) return "ERR:refused for the main user";
+        String u = String.valueOf(userId);
+        String out = present
+                ? exec("/system/bin/pm", "install-existing", "--user", u, GEARHEAD)
+                : exec("/system/bin/pm", "uninstall", "-k", "--user", u, GEARHEAD);
+        String r = out.trim().replace('\n', ' ');
+        log("I", "setAutoForUser " + userId + " present=" + present + ": " + r);
+        return (r.contains("Success") || r.contains("installed for user") ? "OK:" : "ERR:") + r;
+    }
+
     @Override
     public String topActivity(int displayId) {
         try {

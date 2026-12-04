@@ -133,6 +133,70 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
         }
     }
 
+    /** Android user of a clone chosen for a pane (Dual apps / work profile), or -1. */
+    private int cloneUser() {
+        int me = android.os.Process.myUid() / 100000;
+        for (int s : new int[]{Prefs.SLOT_NAV, Prefs.SLOT_MEDIA}) {
+            int u = prefs.user(s);
+            if (u >= 0 && u != me) return u;
+        }
+        return -1;
+    }
+
+    /**
+     * Waze & co. switch their phone UI (turn list instead of map) while they see the Android Auto
+     * connection. A clone profile may still see it through its own copy of Android Auto: show what
+     * each user sees and offer to remove / restore Android Auto in the clone profile only.
+     */
+    private void showCloneAutoDialog() {
+        ISplitService s = ShellBridge.get().service();
+        if (s == null) {
+            toast(ShellBridge.describe(this, ShellBridge.get().state()));
+            return;
+        }
+        int user = cloneUser();
+        if (user <= 0) {
+            toast(t(R.string.clone_none));
+            return;
+        }
+        toast(t(R.string.clone_checking));
+        ShellBridge.IO.execute(() -> {
+            String mainState, cloneState;
+            try {
+                mainState = s.carConnection(0);
+                cloneState = s.carConnection(user);
+            } catch (Exception e) {
+                mainState = cloneState = "ERR:" + e;
+            }
+            final String a = mainState, b = cloneState;
+            main.post(() -> {
+                if (isFinishing()) return;
+                boolean present = !b.contains("aa=absent");
+                new AlertDialog.Builder(this)
+                        .setTitle(t(R.string.clone_auto_title))
+                        .setMessage(t(R.string.clone_auto_body, a, user, b))
+                        .setPositiveButton(t(present ? R.string.clone_auto_remove : R.string.clone_auto_restore),
+                                (d, w) -> setCloneAuto(s, user, !present))
+                        .setNegativeButton(t(R.string.action_close), null)
+                        .show();
+            });
+        });
+    }
+
+    private void setCloneAuto(ISplitService s, int user, boolean present) {
+        ShellBridge.IO.execute(() -> {
+            String r;
+            try {
+                r = s.setAutoForUser(user, present);
+            } catch (Exception e) {
+                r = "ERR:" + e;
+            }
+            L.i("Android Auto in profile " + user + " present=" + present + ": " + r);
+            final String res = r;
+            main.post(() -> toast(t(res.startsWith("OK") ? R.string.clone_auto_done : R.string.clone_auto_failed, res)));
+        });
+    }
+
     private void sendToWeb(String text) {
         if (text == null || text.trim().isEmpty()) return;
         boolean configured = AppList.NATIVE_WEB.equals(prefs.component(Prefs.SLOT_MEDIA))
@@ -507,6 +571,7 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
         appsBox.setOrientation(LinearLayout.VERTICAL);
         c.addView(appsBox);
         c.addView(Ui.text(this, t(R.string.apps_clone_hint), 12, Ui.TEXT_DIM), topLp(8));
+        c.addView(Ui.button(this, t(R.string.clone_auto_button), v -> showCloneAutoDialog()), topLp(6));
 
         // remote for the YouTube / Web pane (typing on the car screen is not practical)
         c.addView(Ui.title(this, t(R.string.web_card_title), 15), topLp(14));

@@ -60,6 +60,15 @@
     <string name="card_status">1. Shizuku status</string>
     <string name="card_test">4. Test without a car</string>
     <string name="checking_apk">Checking APK…</string>
+    <string name="clone_auto_body">Waze shows its turn list instead of the map when it sees an Android Auto connection. state=2 means connected (check while the phone is connected to the car), state=0 not connected, aa=installed/absent means Android Auto exists in that profile.\n\nMain user: %1$s\nClone profile %2$d: %3$s\n\nRemoving Android Auto from the clone profile only (Android Auto for the car stays untouched, reversible here) may hide the connection from the Waze clone. Afterwards press Force start on the map pane. Experimental.</string>
+    <string name="clone_auto_button">Clone &amp; Android Auto (Waze turn list fix)…</string>
+    <string name="clone_auto_done">Done: %1$s. Now press Force start on the map pane.</string>
+    <string name="clone_auto_failed">Failed: %1$s</string>
+    <string name="clone_auto_remove">Remove from clone profile</string>
+    <string name="clone_auto_restore">Restore in clone profile</string>
+    <string name="clone_auto_title">Clone &amp; Android Auto</string>
+    <string name="clone_checking">Checking what each profile sees…</string>
+    <string name="clone_none">Pick a clone app first ([Dual apps] / [Profile]) for one of the panes.</string>
     <string name="copied">Copied.</string>
     <string name="disclaimer_accept">I understand &amp; agree</string>
     <string name="disclaimer_body">SplitScreenX shows phone apps (including video) on the car screen through Android Auto, with no speed limit imposed by this app.\n\n• Video playback is intended for passengers.\n• The driver bears full risk and responsibility for use while the vehicle is moving, including compliance with traffic laws.\n• The developer is not liable for any accident, fine or damage.\n\nContinue only if you agree.</string>

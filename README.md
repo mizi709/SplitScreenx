@@ -276,6 +276,17 @@ Kesimpulan: masalah YT Auto (video hanya dalam UI keretanya sendiri) dan Waze (U
 * Had: Google menyekat log masuk OAuth dalam WebView terbenam (`disallowed_useragent`), jadi YouTube dimainkan tanpa akaun.
 * Panel peta kekal menggunakan paparan maya kerana tiada cara untuk menghoskan UI kereta app peta. Google Maps berfungsi. Waze masih dalam diagnostik (v1.6.2).
 
+### v2.1.0: Waze — bukti baharu & cubaan pembetulan
+
+Bukti dari ujian kereta 04/12:
+* `Pane 0: top activity com.waze/.MainActivity` untuk Waze utama (user 0) dan klon (user 999). Senarai "NEXT TURNS / REPORTS AHEAD" ialah keadaan **dalam** activity utama Waze, bukan skrin berasingan.
+* Google Maps (user 0) pada panel, saiz dan paparan yang sama memaparkan peta dan navigasi berfungsi. Jadi paparan maya, saiz 320 dp dan suntikan sentuhan tidak menghalang app peta.
+* Laporan pengguna Waze: pada telefon, senarai belokan dibuka dengan mengetik bar arahan di atas. Seorang pengguna CarPlay melaporkan telefon memaparkan "Reports Ahead" semasa CarPlay aktif. Hipotesis terkuat ialah Waze menukar UI telefon apabila ia nampak sambungan kereta. Hipotesis ini **belum disahkan**.
+
+Perubahan:
+* Bridge (protokol 9) `carConnection(user)`: membaca provider `androidx.car.app.connection` (`CarConnectionState`: 0 = tiada, 2 = projection) bagi setiap pengguna Android, dan menyemak sama ada Android Auto dipasang dalam profil itu. Dilog automatik sekali bagi setiap sesi kereta: `Android Auto connection seen by apps of user N: state=… aa=…`.
+* Butang **"Klon & Android Auto"** dalam kad App: memaparkan keadaan pengguna utama berbanding profil klon. Butang ini boleh membuang atau memulihkan Android Auto **dalam profil klon sahaja** (`pm uninstall -k --user N` / `pm install-existing --user N`; ditolak untuk user 0).
+
 ## 8. Had yang diketahui (jujur)
 
 | Isu | Sebab | Mitigasi |
