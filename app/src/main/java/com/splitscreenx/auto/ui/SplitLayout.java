@@ -148,7 +148,7 @@ public class SplitLayout extends FrameLayout implements DividerView.Callback, Pa
             return true;
         }
         PaneView target = lastTouched != null ? lastTouched : mediaPane;
-        if (target.hasDisplay()) {
+        if (target.handlesBack()) {
             target.sendBack();
             return true;
         }

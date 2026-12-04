@@ -55,6 +55,16 @@ public final class Prefs {
         return sp.getInt("user_" + slot, -1);
     }
 
+    /** Last page / pending link of the browser pane in this slot. */
+    public String webUrl(int slot) {
+        return sp.getString("web_url_" + slot, com.splitscreenx.auto.ui.WebPane.HOME);
+    }
+
+    public void setWebUrl(int slot, String url) {
+        if (url == null || url.equals(sp.getString("web_url_" + slot, null))) return;
+        sp.edit().putString("web_url_" + slot, url).apply();
+    }
+
     // ------------------------------------------------------------------ layout
 
     /** Navigation pane first: left in a side-by-side split, top in a stacked (portrait) split. */

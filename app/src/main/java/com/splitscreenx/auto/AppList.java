@@ -40,6 +40,9 @@ public final class AppList {
      */
     public static final List<String> CAR_ONLY_VIDEO = Arrays.asList("dev.begati.youtubeauto");
 
+    /** Pane target for SplitScreenX's own browser pane (YouTube / web), drawn in the car window. */
+    public static final String NATIVE_WEB = "native:web";
+
     /** App list reused for this long: opening the picker repeatedly no longer reloads icons / users. */
     private static final long CACHE_MS = 120_000;
 
@@ -102,6 +105,9 @@ public final class AppList {
             int r = idx < 0 ? (e.user >= 0 ? Integer.MAX_VALUE - 1 : Integer.MAX_VALUE) : idx * 2 + (e.user >= 0 ? 0 : 1);
             out.add(e.withRank(r));
         }
+        // our own browser pane: first for media, after the suggested apps for the map
+        int nr = slot == Prefs.SLOT_MEDIA ? -1 : preferred.size() * 2;
+        out.add(new Entry(label(c, NATIVE_WEB), NATIVE_WEB, "native", icon(c, NATIVE_WEB), nr, -1, null));
         Collator col = Collator.getInstance();
         Collections.sort(out, (a, b) -> a.rank != b.rank ? Integer.compare(a.rank, b.rank) : col.compare(a.label, b.label));
         return out;
@@ -159,6 +165,8 @@ public final class AppList {
 
     public static String defaultComponent(Context c, int slot) {
         if (c == null) return null;
+        // media: our own browser pane plays YouTube directly in Android Auto (no phone app needed)
+        if (slot == Prefs.SLOT_MEDIA) return NATIVE_WEB;
         PackageManager pm = c.getPackageManager();
         for (String pkg : slot == Prefs.SLOT_NAV ? NAV_PACKAGES : MEDIA_PACKAGES) {
             Intent li = pm.getLaunchIntentForPackage(pkg);
@@ -169,6 +177,7 @@ public final class AppList {
 
     /** @return the app label, or null if this user does not have the app installed. */
     public static String label(Context c, String component) {
+        if (NATIVE_WEB.equals(component)) return Tr.s(c, R.string.native_web_label);
         ComponentName cn = component == null ? null : ComponentName.unflattenFromString(component);
         if (cn == null) return null;
         PackageManager pm = c.getPackageManager();
@@ -195,6 +204,7 @@ public final class AppList {
     }
 
     public static Drawable icon(Context c, String component) {
+        if (NATIVE_WEB.equals(component)) return c.getApplicationInfo().loadIcon(c.getPackageManager());
         ComponentName cn = component == null ? null : ComponentName.unflattenFromString(component);
         if (cn == null) return null;
         try {

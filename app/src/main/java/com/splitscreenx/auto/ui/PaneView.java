@@ -117,6 +117,8 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
     private boolean hidden;
     private int framesSinceResize;
     private volatile String lastTopActivity;
+    /** Native mode ({@link AppList#NATIVE_WEB}): our own WebView, no virtual display. */
+    private WebPane web;
 
     // touch forwarding state (reused objects: no allocation per touch event)
     private final MotionEvent.PointerProperties[] props = new MotionEvent.PointerProperties[MAX_POINTERS];
@@ -262,6 +264,16 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
         return displayId > 0;
     }
 
+    /** Pane shows our own browser (runs directly in the Android Auto window). */
+    public boolean isNative() {
+        return AppList.NATIVE_WEB.equals(component);
+    }
+
+    /** BACK makes sense here (hosted app or own browser). */
+    public boolean handlesBack() {
+        return displayId > 0 || (web != null && isNative());
+    }
+
     public boolean isTestPattern() {
         return component != null && component.endsWith(com.splitscreenx.auto.TestPatternActivity.class.getName());
     }
@@ -302,7 +314,7 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
         ensureSession();
         schedulePoll();
         main.removeCallbacks(fpsTick);
-        if (prefs.showFps()) {
+        if (prefs.showFps() && !isNative()) {
             fpsLabel.setVisibility(VISIBLE);
             main.postDelayed(fpsTick, 1000);
         } else {
@@ -353,6 +365,10 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
         main.removeCallbacks(resetTransform);
         main.removeCallbacks(fpsTick);
         cancelGesture();
+        if (web != null) {
+            web.destroy();
+            web = null;
+        }
         final int id = displayId;
         displayId = -1;
         if (id > 0) {
@@ -370,7 +386,7 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
 
     @Override
     public void onBridgeStateChanged(ShellBridge.State state) {
-        if (released) return;
+        if (released || isNative()) return; // the browser pane does not use the bridge
         if (state != ShellBridge.State.READY) {
             if (displayId > 0) L.w("Pane " + slot + ": bridge lost, display " + displayId + " gone");
             displayId = -1;
@@ -394,7 +410,8 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
         component = comp;
         targetUser = user;
         closedOverlay = false;
-        if (displayId > 0) launchCurrent(false);
+        if (isNative() || web != null) ensureSession(); // enter / leave the browser mode
+        else if (displayId > 0) launchCurrent(false);
         else ensureSession();
     }
 
@@ -410,11 +427,18 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
     }
 
     public void relaunch(boolean forceStop) {
-        if (displayId > 0) launchCurrent(forceStop);
+        if (isNative()) {
+            if (web != null) web.reload();
+            else ensureSession();
+        } else if (displayId > 0) launchCurrent(forceStop);
         else ensureSession();
     }
 
     public void sendBack() {
+        if (web != null && isNative()) {
+            web.back();
+            return;
+        }
         ISplitService svc = bridge.service();
         if (svc == null || displayId <= 0) return;
         try {
@@ -442,6 +466,11 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
 
     private void ensureSession() {
         if (released) return;
+        if (isNative()) {
+            enterNative();
+            return;
+        }
+        exitNative();
         ShellBridge.State st = bridge.state();
         if (st != ShellBridge.State.READY) {
             showBridgeState(st);
@@ -483,6 +512,55 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
             final String result = r;
             main.post(() -> onDisplayCreated(gen, svc, result));
         });
+    }
+
+    /** Shows our own browser in this pane; a virtual display that was in use is released. */
+    private void enterNative() {
+        if (displayId > 0 || creating || launching) dropDisplay();
+        View out = texture != null ? texture : surfaceView;
+        if (out.getVisibility() != GONE) out.setVisibility(GONE); // frees its surface: nothing to composite
+        fpsLabel.setVisibility(GONE);
+        if (web == null) {
+            web = new WebPane(getContext(), prefs, slot);
+            addView(web, indexOfChild(overlay), new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+            L.i("Pane " + slot + ": YouTube/Web pane, drawn directly in the " + (car ? "Android Auto" : "preview")
+                    + " window (no virtual display, no Shizuku)");
+        }
+        hideOverlay();
+        web.start();
+    }
+
+    private void exitNative() {
+        if (web == null) return;
+        web.destroy();
+        removeView(web);
+        web = null;
+        View out = texture != null ? texture : surfaceView;
+        out.setVisibility(VISIBLE); // surface comes back -> onOutputAvailable -> ensureSession
+        showOverlay(t(R.string.pane_starting), null, null, null, false);
+    }
+
+    /** Releases the virtual display but keeps the pane usable (switch to the browser pane). */
+    private void dropDisplay() {
+        cancelGesture();
+        generation++; // pending create / launch results are dropped (an orphan display is released)
+        creating = false;
+        launching = false;
+        pendingLaunch = false;
+        pendingForce = false;
+        main.removeCallbacks(poll);
+        final int id = displayId;
+        displayId = -1;
+        if (id > 0) {
+            final ISplitService svc = bridge.service();
+            run(() -> {
+                try {
+                    if (svc != null) svc.releaseDisplay(id);
+                } catch (Exception e) {
+                    L.w("releaseDisplay: " + e);
+                }
+            });
+        }
     }
 
     private static final Object CAR_MODE_LOCK = new Object();
@@ -840,6 +918,11 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
 
     @Override
     public boolean onInterceptTouchEvent(MotionEvent ev) {
+        if (web != null && isNative() && overlay.getVisibility() != View.VISIBLE) {
+            // our own browser handles its touches directly (no injection)
+            if (ev.getActionMasked() == MotionEvent.ACTION_DOWN && host != null) host.onPaneTouched(this);
+            return false;
+        }
         return overlay.getVisibility() != View.VISIBLE;
     }
 

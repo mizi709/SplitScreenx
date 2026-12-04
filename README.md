@@ -256,6 +256,26 @@ Waze di panel kecil memaparkan senarai **NEXT TURNS / REPORTS AHEAD** dan bukan 
 * **Pilihan eksperimen:** "Paparan panel peribadi" mencipta paparan maya tanpa `PUBLIC`, jadi app lain tidak dapat mengesannya melalui `DisplayManager`. Pilihan ini lalai OFF dan berkuat kuasa selepas panel dibuka semula.
 * Protokol bridge dinaikkan ke 8 (transaksi baharu `topActivity`). Bridge lama dimulakan semula secara automatik.
 
+### v2.0.0: punca sebenar kegagalan & rebuild panel media "native"
+
+**Dapatan seni bina** (dari `aauto.aar` dan dokumentasi Car App Library):
+
+| Jenis app | Cara ia muncul di skrin kereta | Boleh dihoskan oleh app pihak ketiga? |
+|---|---|---|
+| Fermata Auto, YT Auto (aauto-sdk `CarActivity`) | UI kereta app itu sendiri. Kod hos dimuat **dari APK Android Auto** (`DynamicApiFactory.newCarActivityServiceProxy` melalui `createPackageContext`) | Tidak. Ia protokol peribadi gearhead |
+| Waze dan app Car App Library | Templat + peta dilukis pada Surface hos | Tidak. `HostValidator` hanya menerima hos yang diluluskan (tandatangan) atau pemegang `TEMPLATE_RENDERER` |
+| SplitScreenX v1.x | Setiap panel menjalankan **UI telefon** app lain pada paparan maya | Ya, tetapi ia UI telefon, bukan UI kereta |
+
+Kesimpulan: masalah YT Auto (video hanya dalam UI keretanya sendiri) dan Waze (UI telefon bertukar kepada senarai) berpunca daripada model "UI telefon dalam paparan maya". Model ini juga digunakan oleh app rujukan CarView dan AACast. Android Auto hanya memaparkan satu app projection pada satu masa. Tiada API untuk meletakkan UI kereta dua app pihak ketiga bersebelahan.
+
+**Rebuild v2.0:** pilihan baharu **▶ YouTube / Web** untuk mana-mana panel (lalai untuk panel media pada pemasangan baharu):
+* WebView dilukis terus oleh `SplitCarActivity` dalam tetingkap Android Auto, sama seperti Fermata dan YT Auto. Tiada paparan maya, tiada suntikan sentuhan, tiada Shizuku untuk panel ini.
+* Kawalan: ◀ kembali, ⌂ YouTube, ⟳ muat semula. Butang fullscreen YouTube memenuhkan panel.
+* Remote telefon: medan "Buka di kereta" dalam kad App, atau **Share → SplitScreenX** dari app YouTube.
+* Link `intent:` / `vnd.youtube:` disekat supaya tiada app terbuka di telefon. Renderer yang crash dicipta semula tanpa menjatuhkan sesi Android Auto.
+* Had: Google menyekat log masuk OAuth dalam WebView terbenam (`disallowed_useragent`), jadi YouTube dimainkan tanpa akaun.
+* Panel peta kekal menggunakan paparan maya kerana tiada cara untuk menghoskan UI kereta app peta. Google Maps berfungsi. Waze masih dalam diagnostik (v1.6.2).
+
 ## 8. Had yang diketahui (jujur)
 
 | Isu | Sebab | Mitigasi |

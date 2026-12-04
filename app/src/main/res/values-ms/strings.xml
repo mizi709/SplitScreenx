@@ -81,6 +81,7 @@
     <string name="language_auto">Auto (telefon)</string>
     <string name="loading_apps">Memuatkan senarai app…</string>
     <string name="main_subtitle">Skrin terbahagi untuk Android Auto • Peta + Media • Shizuku (tanpa root)</string>
+    <string name="native_web_label">▶ YouTube / Web — main terus dalam Android Auto</string>
     <string name="no_apps_found">Tiada app ditemui.</string>
     <string name="none">(tiada)</string>
     <string name="opt_auto_eco">Tukar ke Jimat haba secara automatik bila telefon panas</string>
@@ -159,4 +160,12 @@
     <string name="update_started_title">Sedang memasang…</string>
     <string name="update_title">Kemas kini</string>
     <string name="update_waiting_bridge">APK dipilih. Menunggu Shizuku bersambung, kemudian kemas kini bermula…</string>
+    <string name="web_card_title">Panel YouTube / Web (terus dalam Android Auto)</string>
+    <string name="web_hint">Link YouTube, alamat web atau kata carian</string>
+    <string name="web_note">Panel ini dilukis sendiri oleh SplitScreenX di skrin kereta, sama seperti Fermata Auto dan YT Auto: tanpa Shizuku, tanpa app telefon. Hantar link YouTube, alamat web atau kata carian dari sini, atau dalam app YouTube tekan Share → SplitScreenX. Google tidak membenarkan log masuk dalam pelayar terbenam, jadi YouTube dimainkan tanpa akaun.</string>
+    <string name="web_saved">Disimpan: dibuka bila panel YouTube/Web dimulakan</string>
+    <string name="web_send">Buka di kereta</string>
+    <string name="web_sent">Dibuka di panel YouTube/Web kereta</string>
+    <string name="web_set_media">Panel media ditukar ke YouTube/Web: link dibuka di situ bila skrin kereta dimulakan</string>
+    <string name="web_unavailable">Pelayar tidak tersedia (Android System WebView): %1$s</string>
 </resources>

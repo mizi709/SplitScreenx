@@ -82,6 +82,7 @@
     <string name="language_auto">Auto (phone)</string>
     <string name="loading_apps">Loading app list…</string>
     <string name="main_subtitle">Split screen for Android Auto • Map + Media • Shizuku (no root)</string>
+    <string name="native_web_label">▶ YouTube / Web — plays directly in Android Auto</string>
     <string name="no_apps_found">No apps found.</string>
     <string name="none">(none)</string>
     <string name="opt_auto_eco">Switch to Cool automatically when the phone is hot</string>
@@ -160,4 +161,12 @@
     <string name="update_started_title">Installing…</string>
     <string name="update_title">Update</string>
     <string name="update_waiting_bridge">APK selected. Waiting for Shizuku to connect, then the update starts…</string>
+    <string name="web_card_title">YouTube / Web pane (directly in Android Auto)</string>
+    <string name="web_hint">YouTube link, web address or search words</string>
+    <string name="web_note">This pane is drawn by SplitScreenX itself on the car screen, like Fermata Auto and YT Auto: no Shizuku, no phone app. Send a YouTube link, web address or search words from here, or in the YouTube app tap Share → SplitScreenX. Google does not allow signing in inside an embedded browser, so YouTube plays without an account.</string>
+    <string name="web_saved">Saved: opens when the YouTube/Web pane starts</string>
+    <string name="web_send">Open in car</string>
+    <string name="web_sent">Opened in the car\'s YouTube/Web pane</string>
+    <string name="web_set_media">Media pane set to YouTube/Web: the link opens there when the car screen starts</string>
+    <string name="web_unavailable">Browser unavailable (Android System WebView): %1$s</string>
 </resources>

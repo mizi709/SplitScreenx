@@ -17,7 +17,9 @@ import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.inputmethod.EditorInfo;
 import android.widget.ArrayAdapter;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
@@ -110,6 +112,41 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
         root.addView(buildTestCard(), cardLp());
         root.addView(buildGuideCard(), cardLp());
         root.addView(buildLogCard(), cardLp());
+        handleShare(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleShare(intent);
+    }
+
+    /** Text / link shared from another app (e.g. YouTube → Share → SplitScreenX). */
+    private void handleShare(Intent i) {
+        if (i == null || !Intent.ACTION_SEND.equals(i.getAction())) return;
+        CharSequence text = i.getCharSequenceExtra(Intent.EXTRA_TEXT);
+        i.setAction(null); // not again on recreation
+        if (text != null && text.length() > 0) {
+            L.i("Shared to the web pane: " + text);
+            sendToWeb(text.toString());
+        }
+    }
+
+    private void sendToWeb(String text) {
+        if (text == null || text.trim().isEmpty()) return;
+        boolean configured = AppList.NATIVE_WEB.equals(prefs.component(Prefs.SLOT_MEDIA))
+                || AppList.NATIVE_WEB.equals(prefs.component(Prefs.SLOT_NAV));
+        int n = com.splitscreenx.auto.ui.WebPane.openEverywhere(this, text);
+        if (n == 0 && !configured) {
+            // no browser pane yet: the media pane becomes one (it opens the link when the car screen starts)
+            prefs.setTarget(Prefs.SLOT_MEDIA, AppList.NATIVE_WEB, -1);
+            prefs.setWebUrl(Prefs.SLOT_MEDIA, com.splitscreenx.auto.ui.WebPane.normalize(text));
+            refreshApps();
+            toast(t(R.string.web_set_media));
+        } else {
+            toast(t(n > 0 ? R.string.web_sent : R.string.web_saved));
+        }
     }
 
     @Override
@@ -470,6 +507,25 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
         appsBox.setOrientation(LinearLayout.VERTICAL);
         c.addView(appsBox);
         c.addView(Ui.text(this, t(R.string.apps_clone_hint), 12, Ui.TEXT_DIM), topLp(8));
+
+        // remote for the YouTube / Web pane (typing on the car screen is not practical)
+        c.addView(Ui.title(this, t(R.string.web_card_title), 15), topLp(14));
+        c.addView(Ui.text(this, t(R.string.web_note), 12, Ui.TEXT_DIM), topLp(4));
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        EditText in = new EditText(this);
+        in.setHint(t(R.string.web_hint));
+        in.setSingleLine(true);
+        in.setTextColor(Ui.TEXT);
+        in.setHintTextColor(Ui.TEXT_DIM);
+        in.setImeOptions(EditorInfo.IME_ACTION_GO);
+        in.setOnEditorActionListener((v, actionId, ev) -> {
+            sendToWeb(in.getText().toString());
+            return true;
+        });
+        row.addView(in, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        row.addView(Ui.accentButton(this, t(R.string.web_send), v -> sendToWeb(in.getText().toString())));
+        c.addView(row, topLp(6));
         return c;
     }
 
