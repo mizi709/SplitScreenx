@@ -518,6 +518,29 @@ public class SplitUserService extends ISplitService.Stub {
     }
 
     @Override
+    public String collapsePanels() {
+        return execTimeout(5, "/system/bin/cmd", "statusbar", "collapse").trim();
+    }
+
+    @Override
+    public String tasksOn(int displayId) {
+        StringBuilder sb = new StringBuilder();
+        try {
+            for (Object info : rootTasksOn(displayId)) {
+                if (intField(info, "displayId", -1) != displayId) continue;
+                ComponentName top = (ComponentName) field(info, "topActivity");
+                if (top == null) continue;
+                sb.append(top.flattenToShortString()).append('|').append(intField(info, "userId", -1))
+                        .append('|').append(boolField(info, "visible", true) ? 1 : 0)
+                        .append('|').append(intField(info, "topActivityType", 0)).append('\n');
+            }
+        } catch (Throwable t) {
+            return "?";
+        }
+        return sb.toString();
+    }
+
+    @Override
     public String topActivity(int displayId) {
         try {
             String best = "";

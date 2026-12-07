@@ -60,6 +60,8 @@ public final class ShellBridge {
     private int bindAttempts;
     /** Screens currently needing the bridge (car session, preview, settings screen). */
     private int users;
+    /** Shizuku calls that threw in a row ("Not an attached client"): retry with backoff. */
+    private int shizukuErrors;
     private static final long IDLE_STOP_MS = 120_000;
     private static final long BIND_TIMEOUT_MS = 8_000;
     /** After an unbind, Shizuku needs a moment to tear the old process down before a new bind. */
@@ -201,19 +203,35 @@ public final class ShellBridge {
             main.post(this::evaluate);
             return;
         }
-        if (!Shizuku.pingBinder()) {
-            service = null;
-            binding = false;
+        int ver, perm;
+        boolean pre11;
+        try {
+            if (!Shizuku.pingBinder()) {
+                service = null;
+                binding = false;
+                setState(State.NO_SHIZUKU);
+                return;
+            }
+            // getVersion() can briefly report <= 0 right after the binder arrives: not "old Shizuku"
+            ver = Shizuku.getVersion();
+            pre11 = Shizuku.isPreV11();
+            perm = Shizuku.checkSelfPermission();
+        } catch (Throwable t) {
+            // e.g. IllegalStateException "Not an attached client" right after the Shizuku server
+            // (re)started: field logs showed it crashing App.onCreate here. Retry with backoff instead.
+            long wait = Math.min(30_000L, 1500L << Math.min(shizukuErrors, 5));
+            if (shizukuErrors++ < 3) L.w("Shizuku not ready yet, retry in " + wait + " ms: " + t);
             setState(State.NO_SHIZUKU);
+            main.removeCallbacks(retry);
+            main.postDelayed(retry, wait);
             return;
         }
-        // getVersion() can briefly report <= 0 right after the binder arrives: not "old Shizuku"
-        int ver = Shizuku.getVersion();
-        if (Shizuku.isPreV11() || (ver > 0 && ver < 11)) {
+        shizukuErrors = 0;
+        if (pre11 || (ver > 0 && ver < 11)) {
             setState(State.OLD_SHIZUKU);
             return;
         }
-        if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
+        if (perm != PackageManager.PERMISSION_GRANTED) {
             setState(State.NEED_PERMISSION);
             return;
         }
@@ -252,6 +270,68 @@ public final class ShellBridge {
                 main.removeCallbacks(retry);
                 main.postDelayed(retry, 3000);
             }
+        }
+    }
+
+    /**
+     * Runs {@code cb} on {@link #IO} with the service once the bridge is ready, binding it if it
+     * is sleeping; {@code cb} gets null if Shizuku is unavailable or binding takes longer than
+     * {@code timeoutMs}. Main thread.
+     */
+    public void withService(long timeoutMs, java.util.function.Consumer<ISplitService> cb) {
+        start();
+        acquire();
+        new Waiter(timeoutMs, cb).begin();
+    }
+
+    private final class Waiter implements Listener, Runnable {
+        private final long timeoutMs;
+        private final java.util.function.Consumer<ISplitService> cb;
+        private boolean done;
+
+        Waiter(long timeoutMs, java.util.function.Consumer<ISplitService> cb) {
+            this.timeoutMs = timeoutMs;
+            this.cb = cb;
+        }
+
+        void begin() {
+            if (isFinal(state)) {
+                finish();
+                return;
+            }
+            addListener(this);
+            main.postDelayed(this, timeoutMs);
+        }
+
+        private boolean isFinal(State s) {
+            return s == State.READY || s == State.NO_SHIZUKU || s == State.OLD_SHIZUKU || s == State.NEED_PERMISSION;
+        }
+
+        @Override
+        public void onBridgeStateChanged(State s) {
+            if (isFinal(s)) finish();
+        }
+
+        @Override
+        public void run() {
+            finish(); // timeout
+        }
+
+        private void finish() {
+            if (done) return;
+            done = true;
+            removeListener(this);
+            main.removeCallbacks(this);
+            final ISplitService s = state == State.READY ? service : null;
+            IO.execute(() -> {
+                try {
+                    cb.accept(s);
+                } catch (Throwable t) {
+                    L.e("withService callback", t);
+                } finally {
+                    main.post(ShellBridge.this::release);
+                }
+            });
         }
     }
 

@@ -189,6 +189,30 @@ public class WebPane extends FrameLayout {
         return n;
     }
 
+    /**
+     * Phone → car: opens a link / search in the YouTube/Web pane. With no such pane, the media pane
+     * becomes one (right away if the car screen is live). Main thread.
+     *
+     * @return message to show
+     */
+    public static String sendFromPhone(Context c, String input) {
+        Prefs prefs = new Prefs(c);
+        String web = com.splitscreenx.auto.AppList.NATIVE_WEB;
+        boolean configured = web.equals(prefs.component(Prefs.SLOT_MEDIA)) || web.equals(prefs.component(Prefs.SLOT_NAV));
+        int n = openEverywhere(c, input);
+        if (n == 0 && !configured) {
+            prefs.setWebUrl(Prefs.SLOT_MEDIA, normalize(input));
+            SplitLayout live = SplitLayout.live();
+            if (live != null) {
+                live.setPaneTarget(Prefs.SLOT_MEDIA, web, -1, false);
+                return Tr.s(c, R.string.web_sent);
+            }
+            prefs.setTarget(Prefs.SLOT_MEDIA, web, -1);
+            return Tr.s(c, R.string.web_set_media);
+        }
+        return Tr.s(c, n > 0 ? R.string.web_sent : R.string.web_saved);
+    }
+
     /** Link / address / search words → URL (search = YouTube search). */
     public static String normalize(String input) {
         String s = input == null ? "" : input.trim();

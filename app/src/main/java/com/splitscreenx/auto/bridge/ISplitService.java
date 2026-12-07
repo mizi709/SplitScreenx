@@ -18,7 +18,7 @@ import android.view.Surface;
 public interface ISplitService extends IInterface {
 
     String DESCRIPTOR = "com.splitscreenx.auto.bridge.ISplitService";
-    int PROTOCOL_VERSION = 9;
+    int PROTOCOL_VERSION = 10;
 
     /** Shizuku sends this code when the user service must exit. */
     int TX_DESTROY = 16777115;
@@ -42,6 +42,8 @@ public interface ISplitService extends IInterface {
     int TX_TOP_ACTIVITY = IBinder.FIRST_CALL_TRANSACTION + 16;
     int TX_CAR_CONNECTION = IBinder.FIRST_CALL_TRANSACTION + 17;
     int TX_AUTO_FOR_USER = IBinder.FIRST_CALL_TRANSACTION + 18;
+    int TX_TASKS_ON = IBinder.FIRST_CALL_TRANSACTION + 19;
+    int TX_COLLAPSE_PANELS = IBinder.FIRST_CALL_TRANSACTION + 20;
 
     // carMode ops
     int CAR_MODE_QUERY = 0;
@@ -90,6 +92,15 @@ public interface ISplitService extends IInterface {
      * installed for that user. Apps such as Waze change their phone UI while connected.
      */
     String carConnection(int userId) throws RemoteException;
+
+    /**
+     * Root tasks of a display, one per line: "component|userId|visible(1/0)|activityType"
+     * ("?" if unknown). Used by "Send to car" to find the app open on the phone (display 0).
+     */
+    String tasksOn(int displayId) throws RemoteException;
+
+    /** Closes the notification shade / Quick Settings (after the "Send to car" tile). */
+    String collapsePanels() throws RemoteException;
 
     /**
      * Removes (present=false) or restores Android Auto for a secondary user only (Dual apps /
@@ -232,6 +243,20 @@ public interface ISplitService extends IInterface {
                     int user = data.readInt();
                     int opts = data.readInt();
                     String r = launch(id, comp, user, opts);
+                    reply.writeNoException();
+                    reply.writeString(r);
+                    return true;
+                }
+                case TX_COLLAPSE_PANELS: {
+                    data.enforceInterface(DESCRIPTOR);
+                    String r = collapsePanels();
+                    reply.writeNoException();
+                    reply.writeString(r);
+                    return true;
+                }
+                case TX_TASKS_ON: {
+                    data.enforceInterface(DESCRIPTOR);
+                    String r = tasksOn(data.readInt());
                     reply.writeNoException();
                     reply.writeString(r);
                     return true;
@@ -462,6 +487,35 @@ public interface ISplitService extends IInterface {
                 d.writeInt(userId);
                 d.writeInt(options);
                 remote.transact(TX_LAUNCH, d, r, 0);
+                r.readException();
+                return r.readString();
+            } finally {
+                d.recycle();
+                r.recycle();
+            }
+        }
+
+        @Override
+        public String collapsePanels() throws RemoteException {
+            Parcel d = Parcel.obtain(), r = Parcel.obtain();
+            try {
+                d.writeInterfaceToken(DESCRIPTOR);
+                remote.transact(TX_COLLAPSE_PANELS, d, r, 0);
+                r.readException();
+                return r.readString();
+            } finally {
+                d.recycle();
+                r.recycle();
+            }
+        }
+
+        @Override
+        public String tasksOn(int displayId) throws RemoteException {
+            Parcel d = Parcel.obtain(), r = Parcel.obtain();
+            try {
+                d.writeInterfaceToken(DESCRIPTOR);
+                d.writeInt(displayId);
+                remote.transact(TX_TASKS_ON, d, r, 0);
                 r.readException();
                 return r.readString();
             } finally {

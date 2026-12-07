@@ -17,6 +17,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import com.splitscreenx.auto.AppList;
+import com.splitscreenx.auto.L;
 import com.splitscreenx.auto.Prefs;
 import com.splitscreenx.auto.R;
 import com.splitscreenx.auto.Tr;
@@ -55,6 +56,36 @@ public class SplitLayout extends FrameLayout implements DividerView.Callback, Pa
     private View currentOverlay;
     private TextView panelStatus;
     private boolean released;
+
+    // ------------------------------------------------------------------ live instance (phone remote, Send to car)
+
+    private static SplitLayout live;
+    private static final java.util.concurrent.CopyOnWriteArrayList<Runnable> LIVE_LISTENERS =
+            new java.util.concurrent.CopyOnWriteArrayList<>();
+
+    /** The split screen currently shown in the car (or car simulation), null if none. Main thread. */
+    public static SplitLayout live() {
+        return live;
+    }
+
+    /** Called on the main thread whenever the live layout appears, goes, or changes. */
+    public static void addLiveListener(Runnable r) {
+        LIVE_LISTENERS.addIfAbsent(r);
+    }
+
+    public static void removeLiveListener(Runnable r) {
+        LIVE_LISTENERS.remove(r);
+    }
+
+    private static void notifyLive() {
+        for (Runnable r : LIVE_LISTENERS) {
+            try {
+                r.run();
+            } catch (Throwable t) {
+                L.w("live listener: " + t);
+            }
+        }
+    }
 
     /** @param car true inside Android Auto, false for the phone preview */
     public SplitLayout(Context context, boolean car) {
@@ -102,6 +133,10 @@ public class SplitLayout extends FrameLayout implements DividerView.Callback, Pa
         overlayLayer = new FrameLayout(context);
         overlayLayer.setVisibility(GONE);
         addView(overlayLayer);
+        if (car) {
+            live = this;
+            notifyLive();
+        }
     }
 
     private String t(int id) {
@@ -129,6 +164,10 @@ public class SplitLayout extends FrameLayout implements DividerView.Callback, Pa
     public void release() {
         if (released) return;
         released = true;
+        if (live == this) {
+            live = null;
+            notifyLive();
+        }
         ShellBridge.get().removeListener(this);
         navPane.release();
         mediaPane.release();
@@ -272,18 +311,70 @@ public class SplitLayout extends FrameLayout implements DividerView.Callback, Pa
     public void setMaximized(int slot) {
         maximizedSlot = slot;
         applyLayoutState();
+        notifyLive();
     }
 
     public void swapSides() {
         navFirst = !navFirst;
         prefs.setNavOnLeft(navFirst);
         requestLayout();
+        notifyLive();
     }
 
     public void setNavFraction(float f) {
         navFraction = Prefs.clamp(f);
         prefs.setNavFraction(navFraction);
         requestLayout();
+        notifyLive();
+    }
+
+    // ------------------------------------------------------------------ remote API (phone remote, tile)
+
+    public float navFraction() {
+        return navFraction;
+    }
+
+    public boolean isNavFirst() {
+        return navFirst;
+    }
+
+    public boolean isStacked() {
+        return stacked;
+    }
+
+    public int maximizedSlot() {
+        return maximizedSlot;
+    }
+
+    public PaneView pane(int slot) {
+        return slot == Prefs.SLOT_NAV ? navPane : mediaPane;
+    }
+
+    /** Divider dragged on the phone remote: same behaviour as dragging it on the car screen. */
+    public void beginExternalResize() {
+        if (maximizedSlot >= 0) setMaximized(-1);
+        onDividerDragStart();
+    }
+
+    public void externalResize(float navFrac) {
+        navFraction = Prefs.clamp(navFrac);
+        requestLayout();
+    }
+
+    public void endExternalResize() {
+        onDividerDragEnd();
+    }
+
+    /**
+     * Shows an app in a pane.
+     *
+     * @param moveExisting take over its running task (Send to car: same video / route)
+     */
+    public void setPaneTarget(int slot, String comp, int user, boolean moveExisting) {
+        prefs.setTarget(slot, comp, user);
+        if (maximizedSlot >= 0 && maximizedSlot != slot) setMaximized(-1);
+        pane(slot).setTarget(comp, user, moveExisting);
+        notifyLive();
     }
 
     // ------------------------------------------------------------------ divider
@@ -310,6 +401,7 @@ public class SplitLayout extends FrameLayout implements DividerView.Callback, Pa
         prefs.setNavFraction(navFraction);
         navPane.endResize();
         mediaPane.endResize();
+        notifyLive();
     }
 
     @Override
@@ -545,6 +637,7 @@ public class SplitLayout extends FrameLayout implements DividerView.Callback, Pa
             closeOverlay();
             prefs.setTarget(pane.slot, e.component, e.user);
             pane.setTarget(e.component, e.user);
+            notifyLive();
         });
         return row;
     }

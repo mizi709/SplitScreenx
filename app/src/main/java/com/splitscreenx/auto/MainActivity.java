@@ -18,7 +18,6 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
-import android.widget.ArrayAdapter;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
@@ -37,7 +36,6 @@ import com.splitscreenx.auto.sim.CarProfile;
 import com.splitscreenx.auto.bridge.ShellBridge;
 import com.splitscreenx.auto.ui.Ui;
 
-import java.util.List;
 
 /** Phone-side setup screen: Shizuku status, app selection, layout & performance, guide, diagnostics. */
 public class MainActivity extends Activity implements ShellBridge.Listener {
@@ -199,18 +197,9 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
 
     private void sendToWeb(String text) {
         if (text == null || text.trim().isEmpty()) return;
-        boolean configured = AppList.NATIVE_WEB.equals(prefs.component(Prefs.SLOT_MEDIA))
-                || AppList.NATIVE_WEB.equals(prefs.component(Prefs.SLOT_NAV));
-        int n = com.splitscreenx.auto.ui.WebPane.openEverywhere(this, text);
-        if (n == 0 && !configured) {
-            // no browser pane yet: the media pane becomes one (it opens the link when the car screen starts)
-            prefs.setTarget(Prefs.SLOT_MEDIA, AppList.NATIVE_WEB, -1);
-            prefs.setWebUrl(Prefs.SLOT_MEDIA, com.splitscreenx.auto.ui.WebPane.normalize(text));
-            refreshApps();
-            toast(t(R.string.web_set_media));
-        } else {
-            toast(t(n > 0 ? R.string.web_sent : R.string.web_saved));
-        }
+        String msg = com.splitscreenx.auto.ui.WebPane.sendFromPhone(this, text);
+        refreshApps();
+        toast(msg);
     }
 
     @Override
@@ -567,9 +556,14 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
 
     private View buildAppsCard() {
         LinearLayout c = card(t(R.string.card_apps));
+        // phone remote for the car screen (passenger): layout diagram, apps, divider, Send to car
+        c.addView(Ui.accentButton(this, t(R.string.remote_open), v -> startActivity(new Intent(this, RemoteActivity.class))),
+                new LinearLayout.LayoutParams(-1, -2));
+        TextView rh = Ui.text(this, t(R.string.remote_open_hint), 12, Ui.TEXT_DIM);
+        c.addView(rh, topLp(4));
         appsBox = new LinearLayout(this);
         appsBox.setOrientation(LinearLayout.VERTICAL);
-        c.addView(appsBox);
+        c.addView(appsBox, topLp(12));
         c.addView(Ui.text(this, t(R.string.apps_clone_hint), 12, Ui.TEXT_DIM), topLp(8));
         c.addView(Ui.button(this, t(R.string.clone_auto_button), v -> showCloneAutoDialog()), topLp(6));
 
@@ -624,48 +618,7 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
     }
 
     private void pickApp(int slot) {
-        toast(t(R.string.loading_apps));
-        new Thread(() -> {
-            List<AppList.Entry> apps = AppList.load(this, slot);
-            main.post(() -> {
-                if (isFinishing()) return;
-                ArrayAdapter<AppList.Entry> ad = new ArrayAdapter<AppList.Entry>(this, 0, apps) {
-                    @Override
-                    public View getView(int position, View convertView, ViewGroup parent) {
-                        Context ctx = getContext();
-                        LinearLayout r = new LinearLayout(ctx);
-                        r.setGravity(Gravity.CENTER_VERTICAL);
-                        r.setPadding(Ui.dp(ctx, 16), Ui.dp(ctx, 8), Ui.dp(ctx, 16), Ui.dp(ctx, 8));
-                        AppList.Entry e = getItem(position);
-                        ImageView i = new ImageView(ctx);
-                        i.setImageDrawable(e.icon);
-                        r.addView(i, new LinearLayout.LayoutParams(Ui.dp(ctx, 36), Ui.dp(ctx, 36)));
-                        String sfx = (e.suggested() ? "  ★" : "")
-                                + (e.carOnlyVideo() && slot == Prefs.SLOT_MEDIA ? "  " + t(R.string.picker_car_only_video) : "");
-                        TextView tv = Ui.text(ctx, e.displayLabel(ctx) + sfx, 16, Ui.TEXT);
-                        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
-                        lp.leftMargin = Ui.dp(ctx, 14);
-                        r.addView(tv, lp);
-                        return r;
-                    }
-                };
-                new AlertDialog.Builder(this)
-                        .setTitle(t(slot == Prefs.SLOT_NAV ? R.string.picker_for_map : R.string.picker_for_media))
-                        .setAdapter(ad, (d, which) -> {
-                            AppList.Entry e = apps.get(which);
-                            int os = slot == Prefs.SLOT_NAV ? Prefs.SLOT_MEDIA : Prefs.SLOT_NAV;
-                            String other = prefs.component(os);
-                            if (other != null && other.startsWith(e.pkg + "/") && prefs.user(os) == e.user) {
-                                toast(t(R.string.picker_taken, e.label));
-                                return;
-                            }
-                            prefs.setTarget(slot, e.component, e.user);
-                            refreshApps();
-                        })
-                        .setNegativeButton(t(R.string.action_cancel), null)
-                        .show();
-            });
-        }, "splitx-apps").start();
+        com.splitscreenx.auto.ui.AppPicker.show(this, prefs, slot, e -> refreshApps());
     }
 
     // ------------------------------------------------------------------ layout & performance

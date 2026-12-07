@@ -117,6 +117,8 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
     private boolean hidden;
     private int framesSinceResize;
     private volatile String lastTopActivity;
+    /** Next launch moves the app's existing task here (Send to car), whatever the setting says. */
+    private boolean forceMoveOnce;
     /** Native mode ({@link AppList#NATIVE_WEB}): our own WebView, no virtual display. */
     private WebPane web;
 
@@ -406,6 +408,12 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
         setTarget(comp, -1);
     }
 
+    /** @param moveExisting take over the app's running task (e.g. from the phone screen) */
+    public void setTarget(String comp, int user, boolean moveExisting) {
+        forceMoveOnce = moveExisting && comp != null && !comp.startsWith("native:");
+        setTarget(comp, user);
+    }
+
     public void setTarget(String comp, int user) {
         component = comp;
         targetUser = user;
@@ -638,7 +646,9 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
         final ISplitService svc = bridge.service();
         final int user = targetUser >= 0 ? targetUser : Process.myUid() / 100000;
         boolean own = comp.startsWith(getContext().getPackageName() + "/");
-        int opts = own ? 0 : (prefs.moveExisting() ? ISplitService.LAUNCH_OPT_MOVE_EXISTING : 0)
+        boolean move = prefs.moveExisting() || forceMoveOnce;
+        forceMoveOnce = false;
+        int opts = own ? 0 : (move ? ISplitService.LAUNCH_OPT_MOVE_EXISTING : 0)
                 | (forceStop ? ISplitService.LAUNCH_OPT_FORCE_STOP : 0)
                 | (prefs.autoForce() ? ISplitService.LAUNCH_OPT_AUTO_FORCE : 0);
         showOverlay(t(R.string.pane_opening, label()), AppList.icon(getContext(), comp), null, null, false);

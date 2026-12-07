@@ -287,6 +287,25 @@ Perubahan:
 * Bridge (protokol 9) `carConnection(user)`: membaca provider `androidx.car.app.connection` (`CarConnectionState`: 0 = tiada, 2 = projection) bagi setiap pengguna Android, dan menyemak sama ada Android Auto dipasang dalam profil itu. Dilog automatik sekali bagi setiap sesi kereta: `Android Auto connection seen by apps of user N: state=… aa=…`.
 * Butang **"Klon & Android Auto"** dalam kad App: memaparkan keadaan pengguna utama berbanding profil klon. Butang ini boleh membuang atau memulihkan Android Auto **dalam profil klon sahaja** (`pm uninstall -k --user N` / `pm install-existing --user N`; ditolak untuk user 0).
 
+### v2.2.0: "Hantar ke kereta" & alat kawalan telefon (idea dari DuoDash Remote)
+
+1. **Tile Quick Settings "Hantar ke kereta"**
+   * Buka app di telefon (YouTube, Waze, pelayar…), tarik turun Quick Settings, dan tekan tile.
+   * App yang sedang dipaparkan dipindah ke panel kereta bersama task sedia ada, jadi video dan laluan yang sama kekal. App navigasi (senarai `NAV_PACKAGES`) masuk panel peta; yang lain masuk panel media.
+   * Jika skrin kereta belum dibuka, pilihan disimpan untuk pemanduan seterusnya.
+   * Bridge (protokol 10) `tasksOn(display)` menyenaraikan root task paparan telefon (komponen, user, visible, activityType). Skrin utama, recents, SystemUI, Android Auto dan SplitScreenX sendiri diabaikan.
+   * `collapsePanels()` (`cmd statusbar collapse`) menutup shade selepas hantar.
+   * Pada Android 13+, tile boleh ditambah terus dari app (`StatusBarManager.requestAddTileService`).
+2. **Alat kawalan kereta (`RemoteActivity`) untuk penumpang**
+   * Lukisan susun atur skrin kereta: tekan panel untuk pilih app; seret bar putih untuk ubah saiz (melekat pada 1/3, 1/2, 2/3).
+   * Butang: tukar sisi, Peta 1/3, 50/50, Peta 2/3, dan setiap panel ada Back / Buka semula / Skrin penuh / Tukar app.
+   * "Buka di kereta" untuk panel YouTube/Web, dan "Hantar app terakhir digunakan".
+   * Ketika skrin kereta aktif, perubahan terus dipakai. `SplitLayout.live()` memberi pendaftaran dalam proses; Android Auto menjalankan CarActivity dalam proses app yang sama. Jika tidak aktif, perubahan disimpan.
+   * Tekan lama tile untuk membuka skrin ini (`QS_TILE_PREFERENCES`).
+3. **Pembetulan crash**: `IllegalStateException: Not an attached client` dari `Shizuku.checkSelfPermission()` dalam `App.onCreate` (log lapangan). Panggilan Shizuku kini ditangkap dan dicuba semula dengan backoff (1.5 s → 30 s).
+
+Had: pemindahan task bergantung pada app itu sendiri. Waze masih memaparkan senarai belokan jika ia nampak sambungan Android Auto (lihat v2.1.0).
+
 ## 8. Had yang diketahui (jujur)
 
 | Isu | Sebab | Mitigasi |
