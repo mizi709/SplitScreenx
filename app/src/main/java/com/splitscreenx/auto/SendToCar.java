@@ -106,12 +106,12 @@ public final class SendToCar {
     private static void apply(Context app, Pick p, Callback cb) {
         Prefs prefs = new Prefs(app);
         int slot = AppList.NAV_PACKAGES.contains(p.pkg) ? Prefs.SLOT_NAV : Prefs.SLOT_MEDIA;
-        for (int s : new int[]{Prefs.SLOT_NAV, Prefs.SLOT_MEDIA}) {
+        for (int s = 0; s < prefs.count(); s++) {
             String cur = prefs.component(s);
             if (cur != null && cur.startsWith(p.pkg + "/") && prefs.user(s) == p.user) slot = s; // already there
         }
         String label = AppList.targetLabel(app, p.comp, p.user);
-        String where = Tr.s(app, slot == Prefs.SLOT_NAV ? R.string.kind_map : R.string.kind_media);
+        String where = Tr.s(app, slot == Prefs.SLOT_NAV ? R.string.kind_map : slot == Prefs.SLOT_EXTRA ? R.string.kind_extra : R.string.kind_media);
         SplitLayout live = SplitLayout.live();
         L.i("Send to car: " + p.comp + " user " + p.user + " -> slot " + slot + (live != null ? " (live)" : " (saved)"));
         if (live != null) {

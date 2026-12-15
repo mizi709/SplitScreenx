@@ -177,7 +177,7 @@ public class WebPane extends FrameLayout {
     public static int openEverywhere(Context c, String input) {
         String url = normalize(input);
         Prefs prefs = new Prefs(c);
-        for (int s : new int[]{Prefs.SLOT_NAV, Prefs.SLOT_MEDIA}) {
+        for (int s = 0; s < prefs.count(); s++) {
             if (com.splitscreenx.auto.AppList.NATIVE_WEB.equals(prefs.component(s))) prefs.setWebUrl(s, url);
         }
         int n = 0;
@@ -198,7 +198,8 @@ public class WebPane extends FrameLayout {
     public static String sendFromPhone(Context c, String input) {
         Prefs prefs = new Prefs(c);
         String web = com.splitscreenx.auto.AppList.NATIVE_WEB;
-        boolean configured = web.equals(prefs.component(Prefs.SLOT_MEDIA)) || web.equals(prefs.component(Prefs.SLOT_NAV));
+        boolean configured = web.equals(prefs.component(Prefs.SLOT_MEDIA)) || web.equals(prefs.component(Prefs.SLOT_NAV))
+                || (prefs.triple() && web.equals(prefs.component(Prefs.SLOT_EXTRA)));
         int n = openEverywhere(c, input);
         if (n == 0 && !configured) {
             prefs.setWebUrl(Prefs.SLOT_MEDIA, normalize(input));

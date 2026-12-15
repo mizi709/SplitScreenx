@@ -134,7 +134,7 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
     /** Android user of a clone chosen for a pane (Dual apps / work profile), or -1. */
     private int cloneUser() {
         int me = android.os.Process.myUid() / 100000;
-        for (int s : new int[]{Prefs.SLOT_NAV, Prefs.SLOT_MEDIA}) {
+        for (int s = 0; s < prefs.count(); s++) {
             int u = prefs.user(s);
             if (u >= 0 && u != me) return u;
         }
@@ -590,8 +590,15 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
 
     private void refreshApps() {
         appsBox.removeAllViews();
+        appsBox.addView(toggle(t(R.string.opt_three), prefs.triple(), enabled -> {
+            com.splitscreenx.auto.ui.SplitLayout live = com.splitscreenx.auto.ui.SplitLayout.live();
+            if (live != null) live.setTriple(enabled);
+            else prefs.setTriple(enabled);
+            refreshApps();
+        }));
         appsBox.addView(appRow(Prefs.SLOT_NAV, t(R.string.pane_nav_title)));
         appsBox.addView(appRow(Prefs.SLOT_MEDIA, t(R.string.pane_media_title)), topLp(8));
+        if (prefs.triple()) appsBox.addView(appRow(Prefs.SLOT_EXTRA, t(R.string.kind_extra)), topLp(8));
     }
 
     private View appRow(int slot, String title) {

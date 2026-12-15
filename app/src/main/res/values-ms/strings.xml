@@ -198,4 +198,8 @@
     <string name="web_sent">Dibuka di panel YouTube/Web kereta</string>
     <string name="web_set_media">Panel media ditukar ke YouTube/Web: link dibuka di situ bila skrin kereta dimulakan</string>
     <string name="web_unavailable">Pelayar tidak tersedia (Android System WebView): %1$s</string>
+    <string name="kind_extra">App ketiga</string>
+    <string name="opt_three">Aktifkan panel ketiga</string>
+    <string name="enable_three">Guna 3 panel</string>
+    <string name="enable_two">Guna 2 panel</string>
 </resources>

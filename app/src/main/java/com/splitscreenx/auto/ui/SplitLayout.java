@@ -42,6 +42,11 @@ public class SplitLayout extends FrameLayout implements DividerView.Callback, Pa
     private final Handler main = new Handler(Looper.getMainLooper());
     private final PaneView navPane;
     private final PaneView mediaPane;
+    private PaneView extra;
+    private final boolean carHost, fastAllowed;
+    private boolean resumed;
+    private int hostRate;
+    private final PanelBounds navBox = new PanelBounds(), mediaBox = new PanelBounds(), extraBox = new PanelBounds();
     private final DividerView divider;
     private final Button restoreButton;
     private final FrameLayout overlayLayer;
@@ -98,6 +103,8 @@ public class SplitLayout extends FrameLayout implements DividerView.Callback, Pa
      */
     public SplitLayout(Context context, boolean car, boolean allowFast) {
         super(context);
+        carHost = car;
+        fastAllowed = allowFast;
         prefs = new Prefs(context);
         navFirst = prefs.navOnLeft();
         navFraction = prefs.navFraction();
@@ -116,6 +123,7 @@ public class SplitLayout extends FrameLayout implements DividerView.Callback, Pa
         lastTouched = mediaPane;
         addView(navPane);
         addView(mediaPane);
+        if (prefs.triple()) addExtra();
 
         divider = new DividerView(context);
         divider.setCallback(this);
@@ -139,6 +147,28 @@ public class SplitLayout extends FrameLayout implements DividerView.Callback, Pa
         }
     }
 
+    private void addExtra() {
+        extra = new PaneView(getContext(), Prefs.SLOT_EXTRA, prefs, carHost, fastAllowed);
+        extra.setHost(this);
+        if (hostRate > 0) extra.setHostFrameRate(hostRate);
+        addView(extra, 2);
+        if (resumed) extra.onHostResume();
+    }
+
+    public void setTriple(boolean enabled) {
+        if (released || enabled == (extra != null)) return;
+        closeOverlay();
+        prefs.setTriple(enabled);
+        if (enabled) addExtra();
+        else {
+            if (lastTouched == extra) lastTouched = mediaPane;
+            extra.release();
+            removeView(extra);
+            extra = null;
+        }
+        setMaximized(-1);
+    }
+
     private String t(int id) {
         return Tr.s(getContext(), id);
     }
@@ -153,12 +183,16 @@ public class SplitLayout extends FrameLayout implements DividerView.Callback, Pa
         if (released) return;
         ShellBridge.get().addListener(this);
         navPane.onHostResume();
+        resumed = true;
         mediaPane.onHostResume();
+        if (extra != null) extra.onHostResume();
     }
 
     public void onHostPause() {
         navPane.onHostPause();
+        resumed = false;
         mediaPane.onHostPause();
+        if (extra != null) extra.onHostPause();
     }
 
     public void release() {
@@ -170,14 +204,18 @@ public class SplitLayout extends FrameLayout implements DividerView.Callback, Pa
         }
         ShellBridge.get().removeListener(this);
         navPane.release();
+        resumed = false;
         mediaPane.release();
+        if (extra != null) extra.release();
         ShellBridge.get().release();
     }
 
     /** Android Auto told us the car stream's frame rate: new panes render at that rate. */
     public void setHostFrameRate(int fps) {
         navPane.setHostFrameRate(fps);
+        hostRate = fps;
         mediaPane.setHostFrameRate(fps);
+        if (extra != null) extra.setHostFrameRate(fps);
     }
 
     /** @return true if consumed (closes overlays or sends BACK to the last touched pane). */
@@ -201,14 +239,6 @@ public class SplitLayout extends FrameLayout implements DividerView.Callback, Pa
 
     // ------------------------------------------------------------------ layout
 
-    private PaneView firstPane() {
-        return navFirst ? navPane : mediaPane;
-    }
-
-    private PaneView secondPane() {
-        return navFirst ? mediaPane : navPane;
-    }
-
     /** @return {firstLength, dividerSize, secondLength} along the split axis (ignores maximize). */
     private int[] computeSplit(int length) {
         int usable = Math.max(0, length - dividerSize);
@@ -229,20 +259,16 @@ public class SplitLayout extends FrameLayout implements DividerView.Callback, Pa
         }
         int w = Math.max(0, fullW - 2 * gap), h = Math.max(0, fullH - 2 * gap);
         int[] r = computeSplit(stacked ? h : w);
-        // density reference = the cross-axis length, identical for both panes and unaffected by the divider
-        int ref = stacked ? w : h;
-        navPane.setDensityReference(ref);
-        mediaPane.setDensityReference(ref);
-        PaneView first = firstPane(), second = secondPane();
-        if (maximizedSlot >= 0) {
-            PaneView max = maximizedSlot == Prefs.SLOT_NAV ? navPane : mediaPane;
-            PaneView other = max == navPane ? mediaPane : navPane;
-            measureExact(max, w, h);
-            int len = other == first ? r[0] : r[2];
-            measureExact(other, stacked ? w : len, stacked ? len : h);
-        } else {
-            measureExact(first, stacked ? w : r[0], stacked ? r[0] : h);
-            measureExact(second, stacked ? w : r[2], stacked ? r[2] : h);
+        int cross = stacked ? w : h;
+        int space = extra == null ? 0 : Math.min(cross, gap);
+        int half = extra == null ? cross : (cross - space) / 2;
+        navBox.set(w, h, stacked, r[0], r[1], navFirst, 0, cross, maximizedSlot == 0);
+        mediaBox.set(w, h, stacked, r[0], r[1], !navFirst, 0, half, maximizedSlot == 1);
+        measurePane(navPane, navBox, cross);
+        measurePane(mediaPane, mediaBox, cross);
+        if (extra != null) {
+            extraBox.set(w, h, stacked, r[0], r[1], !navFirst, half + space, cross, maximizedSlot == 2);
+            measurePane(extra, extraBox, cross);
         }
         if (stacked) measureExact(divider, fullW, Math.max(1, r[1]));
         else measureExact(divider, Math.max(1, r[1]), fullH);
@@ -263,36 +289,30 @@ public class SplitLayout extends FrameLayout implements DividerView.Callback, Pa
         int w = Math.max(0, fullW - 2 * g), h = Math.max(0, fullH - 2 * g);
         int[] s = computeSplit(stacked ? h : w);
         int a = s[0], dv = s[1];
-        PaneView first = firstPane(), second = secondPane();
+        place(navPane, navBox);
+        place(mediaPane, mediaBox);
+        if (extra != null) place(extra, extraBox);
         if (maximizedSlot >= 0) {
-            PaneView max = maximizedSlot == Prefs.SLOT_NAV ? navPane : mediaPane;
-            PaneView other = max == navPane ? mediaPane : navPane;
-            // the other pane keeps its normal bounds (no resize) but is INVISIBLE: no drawing, no touch
-            if (other == first) layoutFirst(other, g, a, w, h);
-            else layoutSecond(other, g, a, dv, w, h);
-            max.layout(g, g, g + w, g + h);
             divider.layout(0, 0, 0, 0);
             int bw = restoreButton.getMeasuredWidth();
             int margin = Ui.dp(getContext(), 8);
             restoreButton.layout((fullW - bw) / 2, margin + g, (fullW + bw) / 2, margin + g + restoreButton.getMeasuredHeight());
         } else {
-            layoutFirst(first, g, a, w, h);
             if (stacked) divider.layout(0, g + a, fullW, g + a + dv);
             else divider.layout(g + a, 0, g + a + dv, fullH);
-            layoutSecond(second, g, a, dv, w, h);
             restoreButton.layout(0, 0, 0, 0);
         }
         overlayLayer.layout(0, 0, fullW, fullH);
     }
 
-    private void layoutFirst(View v, int g, int a, int w, int h) {
-        if (stacked) v.layout(g, g, g + w, g + a);
-        else v.layout(g, g, g + a, g + h);
+    private void measurePane(PaneView pane, PanelBounds box, int cross) {
+        pane.setDensityReference(cross);
+        measureExact(pane, box.w, box.h);
     }
 
-    private void layoutSecond(View v, int g, int a, int dv, int w, int h) {
-        if (stacked) v.layout(g, g + a + dv, g + w, g + h);
-        else v.layout(g + a + dv, g, g + w, g + h);
+    private void place(View pane, PanelBounds box) {
+        int x = gap + box.x, y = gap + box.y;
+        pane.layout(x, y, x + box.w, y + box.h);
     }
 
     private void applyLayoutState() {
@@ -305,11 +325,18 @@ public class SplitLayout extends FrameLayout implements DividerView.Callback, Pa
         mediaPane.setVisibility(mediaShown ? VISIBLE : INVISIBLE);
         navPane.setHidden(!navShown);
         mediaPane.setHidden(!mediaShown);
+        if (extra != null) {
+            boolean shown = !max || maximizedSlot == Prefs.SLOT_EXTRA;
+            extra.setVisibility(shown ? VISIBLE : INVISIBLE);
+            extra.setHidden(!shown);
+        }
         requestLayout();
     }
 
     public void setMaximized(int slot) {
+        if (slot == Prefs.SLOT_EXTRA && extra == null) return;
         maximizedSlot = slot;
+        if (slot >= 0) lastTouched = pane(slot);
         applyLayoutState();
         notifyLive();
     }
@@ -347,6 +374,7 @@ public class SplitLayout extends FrameLayout implements DividerView.Callback, Pa
     }
 
     public PaneView pane(int slot) {
+        if (slot == Prefs.SLOT_EXTRA) return extra;
         return slot == Prefs.SLOT_NAV ? navPane : mediaPane;
     }
 
@@ -371,6 +399,7 @@ public class SplitLayout extends FrameLayout implements DividerView.Callback, Pa
      * @param moveExisting take over its running task (Send to car: same video / route)
      */
     public void setPaneTarget(int slot, String comp, int user, boolean moveExisting) {
+        if (pane(slot) == null || prefs.taken(slot, comp, user)) return;
         prefs.setTarget(slot, comp, user);
         if (maximizedSlot >= 0 && maximizedSlot != slot) setMaximized(-1);
         pane(slot).setTarget(comp, user, moveExisting);
@@ -383,6 +412,7 @@ public class SplitLayout extends FrameLayout implements DividerView.Callback, Pa
     public void onDividerDragStart() {
         navPane.beginResize();
         mediaPane.beginResize();
+        if (extra != null) extra.beginResize();
     }
 
     @Override
@@ -401,6 +431,7 @@ public class SplitLayout extends FrameLayout implements DividerView.Callback, Pa
         prefs.setNavFraction(navFraction);
         navPane.endResize();
         mediaPane.endResize();
+        if (extra != null) extra.endResize();
         notifyLive();
     }
 
@@ -476,8 +507,16 @@ public class SplitLayout extends FrameLayout implements DividerView.Callback, Pa
         updatePanelStatus();
         box.addView(panelStatus);
 
-        box.addView(paneRow(firstPane(), t(stacked ? R.string.side_top : R.string.side_left)), rowLp(c));
-        box.addView(paneRow(secondPane(), t(stacked ? R.string.side_bottom : R.string.side_right)), rowLp(c));
+        box.addView(Ui.button(c, t(extra == null ? R.string.enable_three : R.string.enable_two),
+                v -> setTriple(extra == null)), rowLp(c));
+        String first = t(stacked ? R.string.side_top : R.string.side_left);
+        String second = t(stacked ? R.string.side_bottom : R.string.side_right);
+        String side = navFirst ? second : first;
+        box.addView(paneRow(navPane, navFirst ? first : second), rowLp(c));
+        box.addView(paneRow(mediaPane, extra == null ? side : side + " · " +
+                t(stacked ? R.string.side_left : R.string.side_top)), rowLp(c));
+        if (extra != null) box.addView(paneRow(extra, side + " · " +
+                t(stacked ? R.string.side_right : R.string.side_bottom)), rowLp(c));
 
         LinearLayout layoutRow = buttonRow(c);
         layoutRow.addView(Ui.button(c, t(R.string.action_swap_panes), v -> {
@@ -527,7 +566,7 @@ public class SplitLayout extends FrameLayout implements DividerView.Callback, Pa
         ImageView icon = new ImageView(c);
         icon.setImageDrawable(AppList.icon(c, pane.component()));
         title.addView(icon, new LinearLayout.LayoutParams(Ui.dp(c, 28), Ui.dp(c, 28)));
-        String kind = t(pane.slot == Prefs.SLOT_NAV ? R.string.kind_map : R.string.kind_media);
+        String kind = t(pane.slot == Prefs.SLOT_NAV ? R.string.kind_map : pane.slot == Prefs.SLOT_EXTRA ? R.string.kind_extra : R.string.kind_media);
         TextView name = Ui.title(c, side + " · " + kind + ": " + pane.label(), 15);
         name.setSingleLine(true);
         name.setEllipsize(TextUtils.TruncateAt.END);
@@ -576,7 +615,7 @@ public class SplitLayout extends FrameLayout implements DividerView.Callback, Pa
 
         LinearLayout header = new LinearLayout(c);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        String kind = t(pane.slot == Prefs.SLOT_NAV ? R.string.picker_for_map : R.string.picker_for_media);
+        String kind = t(pane.slot == Prefs.SLOT_NAV ? R.string.picker_for_map : pane.slot == Prefs.SLOT_EXTRA ? R.string.kind_extra : R.string.picker_for_media);
         header.addView(Ui.title(c, kind, 17), new LinearLayout.LayoutParams(0, -2, 1f));
         header.addView(Ui.button(c, "✕", v -> closeOverlay()));
         box.addView(header);
@@ -611,9 +650,8 @@ public class SplitLayout extends FrameLayout implements DividerView.Callback, Pa
         row.setPadding(Ui.dp(c, 8), Ui.dp(c, 4), Ui.dp(c, 8), Ui.dp(c, 4));
         row.setClickable(true);
         row.setFocusable(true);
-        PaneView otherPane = pane == navPane ? mediaPane : navPane;
         boolean current = e.component.equals(pane.component()) && e.user == pane.targetUser();
-        boolean taken = e.pkg.equals(pkgOf(otherPane.component())) && e.user == otherPane.targetUser();
+        boolean taken = prefs.taken(pane.slot, e.component, e.user);
         row.setBackground(new android.graphics.drawable.RippleDrawable(
                 android.content.res.ColorStateList.valueOf(0x40FFFFFF),
                 Ui.rounded(current ? 0xFF1B3A5C : Color.TRANSPARENT, Ui.dp(c, 10), 0, 0), null));
@@ -622,7 +660,7 @@ public class SplitLayout extends FrameLayout implements DividerView.Callback, Pa
         row.addView(icon, new LinearLayout.LayoutParams(Ui.dp(c, 40), Ui.dp(c, 40)));
         String suffix = e.suggested() ? "  ★" : "";
         if (taken) suffix += "  " + t(R.string.picker_in_other_pane);
-        if (e.carOnlyVideo() && pane.slot == Prefs.SLOT_MEDIA) suffix += "  " + t(R.string.picker_car_only_video);
+        if (e.carOnlyVideo() && pane.slot != Prefs.SLOT_NAV) suffix += "  " + t(R.string.picker_car_only_video);
         TextView label = Ui.text(c, e.displayLabel(c) + suffix, 16, taken ? Ui.TEXT_DIM : Ui.TEXT);
         label.setSingleLine(true);
         label.setEllipsize(TextUtils.TruncateAt.END);
@@ -640,12 +678,6 @@ public class SplitLayout extends FrameLayout implements DividerView.Callback, Pa
             notifyLive();
         });
         return row;
-    }
-
-    private static String pkgOf(String component) {
-        if (component == null) return null;
-        int i = component.indexOf('/');
-        return i > 0 ? component.substring(0, i) : component;
     }
 
     private static LinearLayout buttonRow(Context c) {

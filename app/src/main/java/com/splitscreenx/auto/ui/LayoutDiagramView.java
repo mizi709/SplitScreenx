@@ -108,7 +108,21 @@ public class LayoutDiagramView extends View {
         setMeasuredDimension(w, h);
     }
 
+    private final RectF extraRect = new RectF();
+    private boolean triple;
+    private Drawable extraIcon;
+    private String extraName, extraKind;
+
+    public void setExtra(boolean enabled, Drawable icon, String name, String title) {
+        triple = enabled;
+        extraIcon = icon;
+        extraName = name;
+        extraKind = title;
+        invalidate();
+    }
+
     private void computeRects() {
+        extraRect.setEmpty();
         float w = getWidth(), h = getHeight();
         float fw = w, fh = w / aspect;
         if (fh > h) {
@@ -117,6 +131,13 @@ public class LayoutDiagramView extends View {
         }
         frame.set((w - fw) / 2f, (h - fh) / 2f, (w + fw) / 2f, (h + fh) / 2f);
         RectF inner = new RectF(frame.left + gap, frame.top + gap, frame.right - gap, frame.bottom - gap);
+        if (triple && maximized == Prefs.SLOT_EXTRA) {
+            extraRect.set(inner);
+            navRect.setEmpty();
+            mediaRect.setEmpty();
+            bar.setEmpty();
+            return;
+        }
         if (maximized == Prefs.SLOT_NAV) {
             navRect.set(inner);
             mediaRect.setEmpty();
@@ -146,6 +167,16 @@ public class LayoutDiagramView extends View {
             bar.set(split + gap, inner.top + inner.height() * 0.3f, split + gap + barThick, inner.bottom - inner.height() * 0.3f);
             second.set(split + space, inner.top, inner.right, inner.bottom);
         }
+        if (triple) {
+            extraRect.set(mediaRect);
+            if (stacked) {
+                extraRect.left = mediaRect.centerX() + gap / 2;
+                mediaRect.right = extraRect.left - gap;
+            } else {
+                extraRect.top = mediaRect.centerY() + gap / 2;
+                mediaRect.bottom = extraRect.top - gap;
+            }
+        }
     }
 
     @Override
@@ -156,6 +187,7 @@ public class LayoutDiagramView extends View {
         stroke.setColor(Ui.CARD_STROKE);
         c.drawRoundRect(frame, radius * 1.4f, radius * 1.4f, stroke);
         drawPane(c, navRect, NAV_COLOR, NAV_STROKE, navIcon, navLabel, navKind);
+        if (triple) drawPane(c, extraRect, 0xFF13362F, 0xFF329B84, extraIcon, extraName, extraKind);
         drawPane(c, mediaRect, MEDIA_COLOR, MEDIA_STROKE, mediaIcon, mediaLabel, mediaKind);
         if (!bar.isEmpty()) {
             fill.setColor(dragging ? Ui.ACCENT : 0xFFFFFFFF);
@@ -172,6 +204,7 @@ public class LayoutDiagramView extends View {
         float pad = Ui.dp(getContext(), 8);
         c.drawText(TextUtils.ellipsize(kindText, kind, r.width() - 2 * pad, TextUtils.TruncateAt.END).toString(),
                 r.left + pad, r.top + pad - kind.ascent(), kind);
+        if (r.height() < Ui.dp(getContext(), 70)) return;
         float isz = Math.min(iconSize, Math.min(r.width(), r.height()) * 0.45f);
         float cx = r.centerX(), cy = r.centerY() - Ui.dp(getContext(), 8);
         if (icon != null && isz > 8) {
@@ -224,6 +257,7 @@ public class LayoutDiagramView extends View {
                     if (listener != null) listener.onDividerEnd(navFraction);
                 } else if (!moved && listener != null) {
                     if (navRect.contains(x, y)) listener.onPaneTap(Prefs.SLOT_NAV);
+                    else if (extraRect.contains(x, y)) listener.onPaneTap(Prefs.SLOT_EXTRA);
                     else if (mediaRect.contains(x, y)) listener.onPaneTap(Prefs.SLOT_MEDIA);
                     else return true;
                     performClick();

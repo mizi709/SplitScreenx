@@ -10,6 +10,33 @@ import android.content.SharedPreferences;
 public final class Prefs {
     public static final int SLOT_NAV = 0;
     public static final int SLOT_MEDIA = 1;
+    public static final int SLOT_EXTRA = 2;
+
+    public boolean triple() {
+        return sp.getBoolean("third_pane", false);
+    }
+
+    public void setTriple(boolean enabled) {
+        if (enabled && taken(SLOT_EXTRA, component(SLOT_EXTRA), user(SLOT_EXTRA))) {
+            setTarget(SLOT_EXTRA, null, -1);
+        }
+        sp.edit().putBoolean("third_pane", enabled).apply();
+    }
+
+    public int count() { return triple() ? 3 : 2; }
+
+    public boolean taken(int slot, String comp, int profile) {
+        if (comp == null || AppList.NATIVE_WEB.equals(comp)) return false;
+        int slash = comp.indexOf('/');
+        if (slash < 1) return false;
+        String prefix = comp.substring(0, slash + 1);
+        for (int i = 0; i < count(); i++) {
+            if (i == slot || user(i) != profile) continue;
+            String other = component(i);
+            if (other != null && other.startsWith(prefix)) return true;
+        }
+        return false;
+    }
 
     public static final float DEFAULT_NAV_FRACTION = 0.34f;
     public static final float MIN_FRACTION = 0.18f;
@@ -35,7 +62,7 @@ public final class Prefs {
 
     public String component(int slot) {
         String v = sp.getString("comp_" + slot, null);
-        if (v == null) {
+        if (v == null && slot != SLOT_EXTRA) {
             v = AppList.defaultComponent(App.get(), slot);
             if (v != null) setComponent(slot, v);
         }

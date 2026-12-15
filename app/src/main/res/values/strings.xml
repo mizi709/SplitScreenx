@@ -199,4 +199,8 @@
     <string name="web_sent">Opened in the car\'s YouTube/Web pane</string>
     <string name="web_set_media">Media pane set to YouTube/Web: the link opens there when the car screen starts</string>
     <string name="web_unavailable">Browser unavailable (Android System WebView): %1$s</string>
+    <string name="kind_extra">Third app</string>
+    <string name="opt_three">Enable third pane</string>
+    <string name="enable_three">Use 3 panes</string>
+    <string name="enable_two">Use 2 panes</string>
 </resources>

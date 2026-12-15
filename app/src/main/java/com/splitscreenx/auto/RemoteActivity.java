@@ -226,11 +226,21 @@ public class RemoteActivity extends Activity {
         diagram.setState(frac, navFirst, live && l.isStacked(), max, lastAspect,
                 AppList.icon(this, navComp), AppList.targetLabel(this, navComp, prefs.user(Prefs.SLOT_NAV)), t(R.string.kind_map),
                 AppList.icon(this, mediaComp), AppList.targetLabel(this, mediaComp, prefs.user(Prefs.SLOT_MEDIA)), t(R.string.kind_media));
+        String third = prefs.component(Prefs.SLOT_EXTRA);
+        diagram.setExtra(prefs.triple(), AppList.icon(this, third),
+                AppList.targetLabel(this, third, prefs.user(Prefs.SLOT_EXTRA)), t(R.string.kind_extra));
         splitAgain.setVisibility(max >= 0 ? View.VISIBLE : View.GONE);
 
         paneBox.removeAllViews();
+        paneBox.addView(Ui.button(this, t(prefs.triple() ? R.string.enable_two : R.string.enable_three), v -> {
+            SplitLayout current = SplitLayout.live();
+            if (current != null) current.setTriple(!prefs.triple());
+            else prefs.setTriple(!prefs.triple());
+            refresh();
+        }));
         paneBox.addView(paneRow(Prefs.SLOT_NAV, l));
         paneBox.addView(paneRow(Prefs.SLOT_MEDIA, l), topLp(8));
+        if (prefs.triple()) paneBox.addView(paneRow(Prefs.SLOT_EXTRA, l), topLp(8));
     }
 
     private View paneRow(int slot, SplitLayout l) {
@@ -240,7 +250,7 @@ public class RemoteActivity extends Activity {
         box.setPadding(p, p, p, p);
         box.setBackground(Ui.rounded(Ui.CARD, Ui.dp(this, 12), Ui.CARD_STROKE, Ui.dp(this, 1)));
         String comp = prefs.component(slot);
-        TextView title = Ui.title(this, t(slot == Prefs.SLOT_NAV ? R.string.kind_map : R.string.kind_media) + ": "
+        TextView title = Ui.title(this, t(slot == Prefs.SLOT_NAV ? R.string.kind_map : slot == Prefs.SLOT_EXTRA ? R.string.kind_extra : R.string.kind_media) + ": "
                 + AppList.targetLabel(this, comp, prefs.user(slot)), 15);
         title.setSingleLine(true);
         title.setEllipsize(TextUtils.TruncateAt.END);
@@ -271,7 +281,7 @@ public class RemoteActivity extends Activity {
             toast(t(R.string.remote_need_car));
             return;
         }
-        action.accept(l.pane(slot));
+        if (l.pane(slot) != null) action.accept(l.pane(slot));
     }
 
     private void requestTile() {

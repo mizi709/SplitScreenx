@@ -53,7 +53,7 @@ public final class AppPicker {
                         i.setImageDrawable(e.icon);
                         r.addView(i, new LinearLayout.LayoutParams(Ui.dp(ctx, 36), Ui.dp(ctx, 36)));
                         String sfx = (e.suggested() ? "  ★" : "")
-                                + (e.carOnlyVideo() && slot == Prefs.SLOT_MEDIA
+                                + (e.carOnlyVideo() && slot != Prefs.SLOT_NAV
                                 ? "  " + Tr.s(ctx, R.string.picker_car_only_video) : "");
                         TextView tv = Ui.text(ctx, e.displayLabel(ctx) + sfx, 16, Ui.TEXT);
                         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
@@ -63,13 +63,11 @@ public final class AppPicker {
                     }
                 };
                 new AlertDialog.Builder(a)
-                        .setTitle(Tr.s(a, slot == Prefs.SLOT_NAV ? R.string.picker_for_map : R.string.picker_for_media))
+                        .setTitle(Tr.s(a, slot == Prefs.SLOT_NAV ? R.string.picker_for_map : slot == Prefs.SLOT_EXTRA ? R.string.kind_extra : R.string.picker_for_media))
                         .setAdapter(ad, (d, which) -> {
                             AppList.Entry e = apps.get(which);
-                            int os = slot == Prefs.SLOT_NAV ? Prefs.SLOT_MEDIA : Prefs.SLOT_NAV;
-                            String other = prefs.component(os);
-                            if (other != null && !AppList.NATIVE_WEB.equals(e.component)
-                                    && other.startsWith(e.pkg + "/") && prefs.user(os) == e.user) {
+                            if (slot >= prefs.count()) return;
+                            if (prefs.taken(slot, e.component, e.user)) {
                                 Toast.makeText(a, Tr.s(a, R.string.picker_taken, e.label), Toast.LENGTH_LONG).show();
                                 return;
                             }

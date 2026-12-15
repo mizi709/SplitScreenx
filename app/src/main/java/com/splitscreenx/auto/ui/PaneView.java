@@ -99,6 +99,8 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
     private int displayId = -1;
     private int vdW, vdH, dpi;
     private int densityRefPx;
+    private boolean reducedForHeat;
+    private int displayFps;
     private int sessionPerf = Prefs.PERF_BALANCED;
     private String component;
     /** Android user of the target app (-1 = ours). Clones in Dual apps / work profile use theirs. */
@@ -328,7 +330,7 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
         if (!active || released) return;
         int n = framesThisSecond;
         framesThisSecond = 0;
-        int req = requestedFps(sessionPerf);
+        int req = displayFps;
         if (texture != null) {
             fpsLabel.setText(n + " / " + req + " fps");
             if (displayId > 0 && !hidden) {
@@ -493,8 +495,11 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
         int w = getWidth(), h = getHeight();
         if (w < 2 || h < 2) return;
 
+        reducedForHeat = false;
         sessionPerf = prefs.effectivePerfMode(getContext());
-        if (sessionPerf != prefs.perfMode()) L.i("Pane " + slot + ": phone is hot, using the cool preset");
+        if (slot == Prefs.SLOT_EXTRA) sessionPerf = Prefs.PERF_ECO;
+        displayFps = requestedFps(sessionPerf);
+        if (slot != Prefs.SLOT_EXTRA && sessionPerf != prefs.perfMode()) L.i("Pane " + slot + ": phone is hot, using the cool preset");
         computeSize(w, h, true);
         applyBufferSize();
         creating = true;
@@ -617,6 +622,7 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
             return;
         }
         displayId = id;
+        schedulePoll();
         L.i("Pane " + slot + ": display " + id + " " + vdW + "x" + vdH + "@" + dpi
                 + " (" + (vdW * 160 / dpi) + "x" + (vdH * 160 / dpi) + "dp) perf=" + sessionPerf
                 + " fps=" + requestedFps(sessionPerf) + (fast ? " fast" : " std")
@@ -720,6 +726,14 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
         schedulePoll();
         // Nothing to watch while hidden / busy; avoids needless binder + system_server work.
         if (hidden || displayId <= 0 || launching || creating) return;
+        // Reduce pixels in-place. Keep the task, display ID and refresh request intact.
+        // Latch until the next display session so temperature fluctuations cannot cause churn.
+        if (!resizing && !gestureActive && !reducedForHeat && sessionPerf != Prefs.PERF_ECO
+                && prefs.autoEco() && com.splitscreenx.auto.Thermal.isHot(getContext())) {
+            reducedForHeat = true;
+            L.i("Pane " + slot + ": thermal load, lowering resolution in place");
+            commitResize();
+        }
         final int gen = generation;
         final int id = displayId;
         final ISplitService svc = bridge.service();
@@ -764,7 +778,7 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
     // ------------------------------------------------------------------ sizing
 
     private void computeSize(int viewW, int viewH, boolean fresh) {
-        float res = prefs.effectiveResolution(sessionPerf);
+        float res = prefs.effectiveResolution(reducedForHeat ? Prefs.PERF_ECO : sessionPerf);
         int newW = Math.max(16, Math.round(viewW * res));
         int newH = Math.max(16, Math.round(viewH * res));
         int ref = Math.max(16, Math.round((densityRefPx > 0 ? densityRefPx : viewH) * res));
