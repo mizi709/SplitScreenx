@@ -202,4 +202,9 @@
     <string name="opt_three">Aktifkan panel ketiga</string>
     <string name="enable_three">Guna 3 panel</string>
     <string name="enable_two">Guna 2 panel</string>
+    <string name="surface_error">%1$s · %2$s</string>
+    <string name="surface_phone">Cuba Waze telefon</string>
+    <string name="surface_web">Guna YouTube Web</string>
+    <string name="surface_missing">Pasang Waze dan YT Auto dalam profil utama dahulu.</string>
+    <string name="surface_info">Gantikan pilihan panel dengan dua sesi eksperimen? Gunakan ketika parkir sahaja. Jika Waze menolak sambungan, cuba UI telefon. YT Auto mungkin memerlukan pilihan video dari telefon.</string>
 </resources>

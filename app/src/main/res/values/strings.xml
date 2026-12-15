@@ -203,4 +203,9 @@
     <string name="opt_three">Enable third pane</string>
     <string name="enable_three">Use 3 panes</string>
     <string name="enable_two">Use 2 panes</string>
+    <string name="surface_error">%1$s · %2$s</string>
+    <string name="surface_phone">Try Waze phone UI</string>
+    <string name="surface_web">Use YouTube Web</string>
+    <string name="surface_missing">Install Waze and YT Auto in the main profile first.</string>
+    <string name="surface_info">Replace the panel selection with two experimental sessions? Use only while parked. If Waze refuses, try its phone UI. You may need to select a video on the phone in YT Auto.</string>
 </resources>

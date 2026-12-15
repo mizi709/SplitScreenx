@@ -564,6 +564,32 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
         appsBox = new LinearLayout(this);
         appsBox.setOrientation(LinearLayout.VERTICAL);
         c.addView(appsBox, topLp(12));
+        c.addView(Ui.button(this, "Waze + YT Auto · Car Surface β", v -> {
+            if (getPackageManager().getLaunchIntentForPackage("com.waze") == null ||
+                    getPackageManager().getLaunchIntentForPackage("dev.begati.youtubeauto") == null) {
+                toast(t(R.string.surface_missing));
+                return;
+            }
+            new android.app.AlertDialog.Builder(this)
+                    .setTitle("Car Surface β")
+                    .setMessage(t(R.string.surface_info))
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .setPositiveButton(android.R.string.ok, (d, w) -> {
+                        com.splitscreenx.auto.ui.SplitLayout live = com.splitscreenx.auto.ui.SplitLayout.live();
+                        if (live != null) {
+                            live.setTriple(false);
+                            live.setMaximized(-1);
+                        }
+                        prefs.setTriple(false);
+                        prefs.setTarget(0, AppList.WAZE_SURFACE, -1);
+                        prefs.setTarget(1, AppList.YT_SURFACE, -1);
+                        if (live != null) {
+                            live.setPaneTarget(0, AppList.WAZE_SURFACE, -1, false);
+                            live.setPaneTarget(1, AppList.YT_SURFACE, -1, false);
+                        }
+                        refreshApps();
+                    }).show();
+        }), topLp(8));
         c.addView(Ui.text(this, t(R.string.apps_clone_hint), 12, Ui.TEXT_DIM), topLp(8));
         c.addView(Ui.button(this, t(R.string.clone_auto_button), v -> showCloneAutoDialog()), topLp(6));
 

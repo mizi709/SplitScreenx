@@ -41,6 +41,14 @@ public final class AppList {
     public static final List<String> CAR_ONLY_VIDEO = Arrays.asList("dev.begati.youtubeauto");
 
     /** Pane target for SplitScreenX's own browser pane (YouTube / web), drawn in the car window. */
+    // Virtual targets are never passed to ActivityManager.
+    public static final String WAZE_SURFACE = "com.waze/.SplitXSurface";
+    public static final String YT_SURFACE = "dev.begati.youtubeauto/.SplitXSurface";
+
+    public static boolean direct(String component) {
+        return WAZE_SURFACE.equals(component) || YT_SURFACE.equals(component);
+    }
+
     public static final String NATIVE_WEB = "native:web";
 
     /** App list reused for this long: opening the picker repeatedly no longer reloads icons / users. */
@@ -72,7 +80,7 @@ public final class AppList {
         }
 
         public boolean carOnlyVideo() {
-            return CAR_ONLY_VIDEO.contains(pkg);
+            return !direct(component) && CAR_ONLY_VIDEO.contains(pkg);
         }
 
         public boolean suggested() {
@@ -108,6 +116,11 @@ public final class AppList {
         // our own browser pane: first for media, after the suggested apps for the map
         int nr = slot == Prefs.SLOT_MEDIA ? -1 : preferred.size() * 2;
         out.add(new Entry(label(c, NATIVE_WEB), NATIVE_WEB, "native", icon(c, NATIVE_WEB), nr, -1, null));
+        String direct = slot == Prefs.SLOT_NAV ? WAZE_SURFACE : YT_SURFACE;
+        String pkg = direct.substring(0, direct.indexOf('/'));
+        if (c.getPackageManager().getLaunchIntentForPackage(pkg) != null) {
+            out.add(new Entry(label(c, direct), direct, pkg, icon(c, direct), -2, -1, null));
+        }
         Collator col = Collator.getInstance();
         Collections.sort(out, (a, b) -> a.rank != b.rank ? Integer.compare(a.rank, b.rank) : col.compare(a.label, b.label));
         return out;
@@ -177,6 +190,8 @@ public final class AppList {
 
     /** @return the app label, or null if this user does not have the app installed. */
     public static String label(Context c, String component) {
+        if (WAZE_SURFACE.equals(component)) return "Waze · Car Surface β";
+        if (YT_SURFACE.equals(component)) return "YT Auto · Car Surface β";
         if (NATIVE_WEB.equals(component)) return Tr.s(c, R.string.native_web_label);
         ComponentName cn = component == null ? null : ComponentName.unflattenFromString(component);
         if (cn == null) return null;
@@ -204,6 +219,10 @@ public final class AppList {
     }
 
     public static Drawable icon(Context c, String component) {
+        if (direct(component)) {
+            try { return c.getPackageManager().getApplicationIcon(component.split("/")[0]); }
+            catch (PackageManager.NameNotFoundException e) { return null; }
+        }
         if (NATIVE_WEB.equals(component)) return c.getApplicationInfo().loadIcon(c.getPackageManager());
         ComponentName cn = component == null ? null : ComponentName.unflattenFromString(component);
         if (cn == null) return null;

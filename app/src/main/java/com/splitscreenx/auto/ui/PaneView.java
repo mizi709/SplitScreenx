@@ -123,6 +123,50 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
     private boolean forceMoveOnce;
     /** Native mode ({@link AppList#NATIVE_WEB}): our own WebView, no virtual display. */
     private WebPane web;
+    private CarSurfacePane direct;
+
+    private void closeDirect() {
+        if (direct == null) return;
+        CarSurfacePane old = direct;
+        direct = null;
+        old.close();
+        removeView(old);
+        if (!released && !isNative()) {
+            View out = texture != null ? texture : surfaceView;
+            out.setVisibility(VISIBLE);
+        }
+    }
+
+    private void enterDirect() {
+        if (direct != null) {
+            direct.setShown(active && !hidden);
+            return;
+        }
+        if (displayId > 0 || creating || launching) dropDisplay();
+        View out = texture != null ? texture : surfaceView;
+        out.setVisibility(GONE);
+        fpsLabel.setVisibility(GONE);
+        hideOverlay();
+        String pkg = component.substring(0, component.indexOf('/'));
+        direct = new CarSurfacePane(getContext(), pkg, reason -> {
+            if (released) return;
+            boolean map = AppList.WAZE_SURFACE.equals(component);
+            showOverlay(t(R.string.surface_error, label(), reason), null,
+                    t(map ? R.string.surface_phone : R.string.surface_web), () -> {
+                        String next = AppList.NATIVE_WEB;
+                        if (map) {
+                            Intent intent = getContext().getPackageManager().getLaunchIntentForPackage("com.waze");
+                            if (intent == null || intent.getComponent() == null) { requestPicker(); return; }
+                            next = intent.getComponent().flattenToShortString();
+                        }
+                        prefs.setTarget(slot, next, -1);
+                        setTarget(next, -1);
+                    }, true);
+        });
+        direct.setShown(active && !hidden);
+        addView(direct, indexOfChild(overlay), new LayoutParams(-1, -1));
+    }
+
 
     // touch forwarding state (reused objects: no allocation per touch event)
     private final MotionEvent.PointerProperties[] props = new MotionEvent.PointerProperties[MAX_POINTERS];
@@ -270,7 +314,7 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
 
     /** Pane shows our own browser (runs directly in the Android Auto window). */
     public boolean isNative() {
-        return AppList.NATIVE_WEB.equals(component);
+        return AppList.NATIVE_WEB.equals(component) || AppList.direct(component);
     }
 
     /** BACK makes sense here (hosted app or own browser). */
@@ -350,6 +394,7 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
 
     public void onHostPause() {
         active = false;
+        if (direct != null) direct.setShown(false);
         main.removeCallbacks(fpsTick);
         cancelGesture();
         main.removeCallbacks(poll);
@@ -359,6 +404,7 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
     public void release() {
         if (released) return;
         released = true;
+        closeDirect();
         active = false;
         generation++;
         bridge.removeListener(this);
@@ -418,6 +464,7 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
 
     public void setTarget(String comp, int user) {
         component = comp;
+        closeDirect();
         targetUser = user;
         closedOverlay = false;
         if (isNative() || web != null) ensureSession(); // enter / leave the browser mode
@@ -438,6 +485,7 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
 
     public void relaunch(boolean forceStop) {
         if (isNative()) {
+            closeDirect();
             if (web != null) web.reload();
             else ensureSession();
         } else if (displayId > 0) launchCurrent(forceStop);
@@ -476,6 +524,11 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
 
     private void ensureSession() {
         if (released) return;
+        if (AppList.direct(component)) {
+            exitNative();
+            enterDirect();
+            return;
+        }
         if (isNative()) {
             enterNative();
             return;
@@ -963,7 +1016,7 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
 
     @Override
     public boolean onInterceptTouchEvent(MotionEvent ev) {
-        if (web != null && isNative() && overlay.getVisibility() != View.VISIBLE) {
+        if ((web != null || direct != null) && isNative() && overlay.getVisibility() != View.VISIBLE) {
             // our own browser handles its touches directly (no injection)
             if (ev.getActionMasked() == MotionEvent.ACTION_DOWN && host != null) host.onPaneTouched(this);
             return false;
@@ -1073,6 +1126,7 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
     public void setHidden(boolean hide) {
         if (hidden == hide) return;
         hidden = hide;
+        if (direct != null) direct.setShown(active && !hide);
         if (hide) cancelGesture();
         // SurfaceView: becoming INVISIBLE / VISIBLE destroys / recreates its surface, and the
         // holder callbacks detach / attach it.
