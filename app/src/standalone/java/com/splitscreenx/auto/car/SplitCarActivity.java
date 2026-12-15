@@ -50,6 +50,11 @@ public class SplitCarActivity extends CarActivity {
         L.i("Car activity created");
     }
 
+    public void leaveSplit() {
+        if (layout != null) layout.stopVideo();
+        super.onBackPressed();
+    }
+
     private void hideCarChrome() {
         try {
             CarUiController ui = getCarUiController();

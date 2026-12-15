@@ -15,11 +15,19 @@ public class PreviewActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         if (view == null || SplitLayout.current() != view) finish();
-        else view.onHostResume();
+        else {
+            view.phoneWindow(isInMultiWindowMode());
+            view.onHostResume();
+        }
     }
-    @Override protected void onPause() {
+    @Override public void onMultiWindowModeChanged(boolean multi, android.content.res.Configuration cfg) {
+        super.onMultiWindowModeChanged(multi, cfg);
+        if (view != null) view.phoneWindow(multi);
+    }
+    // Focus can move to Waze while our own activity remains visible.
+    @Override protected void onStop() {
         if (view != null) view.onHostPause();
-        super.onPause();
+        super.onStop();
     }
     @Override protected void onDestroy() {
         if (view != null) view.release();

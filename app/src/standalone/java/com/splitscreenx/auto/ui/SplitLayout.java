@@ -30,7 +30,14 @@ public final class SplitLayout extends FrameLayout implements DividerView.Callba
     private CarSurfacePane map, video;
     private String mapError, videoError;
     private boolean resumed, released, stacked, flipped, third, eco, listening, mediaFocused;
-    private boolean consent;
+    private boolean consent, multi, companion;
+    private final Button stop;
+    private final Runnable splitHint = () -> {
+        if (!multi && !released && resumed) Toast.makeText(getContext(),
+                lang(getContext(),"Use Recents to split SplitScreenX and Waze manually.",
+                "Gunakan Recent Apps untuk buka SplitScreenX dan Waze secara split screen."),
+                Toast.LENGTH_LONG).show();
+    };
     private int level, frameRate;
     private float ratio, pending;
 
@@ -64,6 +71,9 @@ public final class SplitLayout extends FrameLayout implements DividerView.Callba
         guide.setBackgroundColor(Ui.ACCENT);
         guide.setVisibility(INVISIBLE);
         addView(guide);
+        stop = Ui.button(c,lang(c,"Stop video","Henti video"),v -> stopVideo());
+        stop.setVisibility(GONE);
+        addView(stop);
         configure();
         if (projected) {
             if (preview != null) preview.release();
@@ -136,6 +146,54 @@ public final class SplitLayout extends FrameLayout implements DividerView.Callba
         });
     }
 
+    public void phoneWindow(boolean enabled) {
+        if (projected || released) return;
+        multi = enabled;
+        if (multi) removeCallbacks(splitHint);
+        boolean next = multi && "handshake security rejected".equals(mapError);
+        if (next == companion) return;
+        companion = next;
+        mapBox.setVisibility(next ? GONE : VISIBLE);
+        clockBox.setVisibility(!next && third ? VISIBLE : GONE);
+        divider.setVisibility(next ? GONE : VISIBLE);
+        stop.setVisibility(next && video != null ? VISIBLE : GONE);
+        guide.setVisibility(INVISIBLE);
+        L.i("Phone multi-window video layout: " + next);
+        requestLayout();
+    }
+
+    private void adjacent() {
+        if (projected || released || !(getContext() instanceof android.app.Activity)) return;
+        try {
+            Intent launch=getContext().getPackageManager().getLaunchIntentForPackage(MAP);
+            if (launch == null) throw new ActivityNotFoundException();
+            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT);
+            getContext().startActivity(launch);
+            removeCallbacks(splitHint);
+            postDelayed(splitHint,1800);
+        } catch (RuntimeException e) {
+            L.w("Adjacent Waze: " + e.getClass().getSimpleName());
+            splitHint.run();
+        }
+    }
+
+    private void rejectedMap(FrameLayout box) {
+        Context c=getContext();
+        if (projected) {
+            message(box,"Waze",lang(c,"Waze declined this host. Select Waze in Android Auto for navigation.",
+                    "Waze menolak sambungan. Pilih Waze dalam Android Auto untuk navigasi."),
+                    lang(c,"Close SplitScreenX","Tutup SplitScreenX"),v -> {
+                        if (getContext() instanceof com.splitscreenx.auto.car.SplitCarActivity)
+                            ((com.splitscreenx.auto.car.SplitCarActivity)getContext()).leaveSplit();
+                    });
+        } else {
+            message(box,"Waze",lang(c,"Waze declined this host. Try two Android windows on this phone.",
+                    "Waze menolak sambungan. Cuba dua tetingkap Android pada telefon ini."),
+                    lang(c,"Split with Waze","Buka sebelah Waze"),v -> adjacent());
+            phoneWindow(multi);
+        }
+    }
+
     private void open(boolean media) {
         if (released || !resumed || (media && (!consent || policy.stopped()))) return;
         if (media ? video != null : map != null) return;
@@ -146,10 +204,15 @@ public final class SplitLayout extends FrameLayout implements DividerView.Callba
             if (released) return;
             if (media) { video = null; videoError = reason; }
             else { map = null; mapError = reason; }
-            message(box,media ? "YT Auto" : "Waze",reason,lang(getContext(),"Retry","Cuba lagi"), v -> open(media));
+            if (media) stop.setVisibility(GONE);
+            if (!media && reason.startsWith("handshake security rejected")) rejectedMap(box);
+            else message(box,media ? "YT Auto" : "Waze",reason,lang(getContext(),"Retry","Cuba lagi"), v -> open(media));
             changed();
         });
-        if (media) video = pane; else map = pane;
+        if (media) {
+            video = pane;
+            if (companion) stop.setVisibility(VISIBLE);
+        } else map = pane;
         box.addView(pane, new LayoutParams(-1,-1));
         requestLayout();
         changed();
@@ -157,6 +220,7 @@ public final class SplitLayout extends FrameLayout implements DividerView.Callba
 
     public void stopVideo() {
         consent = false;
+        stop.setVisibility(GONE);
         if (video != null) video.close();
         video = null;
         videoError = null;
@@ -194,6 +258,7 @@ public final class SplitLayout extends FrameLayout implements DividerView.Callba
     public void release() {
         if (released) return;
         released = true;
+        removeCallbacks(splitHint);
         onHostPause();
         if (map != null) map.close();
         if (video != null) video.close();
@@ -233,6 +298,12 @@ public final class SplitLayout extends FrameLayout implements DividerView.Callba
         int clock=third ? cross/3 : 0;
         size(mapBox,stacked?w:split,stacked?split:h);
         int vw=stacked?w-clock:axis-split, vh=stacked?axis-split:h-clock;
+        if (companion) {
+            int sh=video==null ? 0 : Math.min(h,dp(getContext(),44));
+            size(stop,w,sh);
+            vw=w;
+            vh=h-sh;
+        }
         float factor=video==null?1f:policy.scale(eco);
         int rw=Math.max(1,Math.round(vw*factor)), rh=Math.max(1,Math.round(vh*factor));
         videoBox.setPivotX(0); videoBox.setPivotY(0);
@@ -244,6 +315,11 @@ public final class SplitLayout extends FrameLayout implements DividerView.Callba
     }
     private void place(View v,int x,int y) { v.layout(x,y,x+v.getMeasuredWidth(),y+v.getMeasuredHeight()); }
     @Override protected void onLayout(boolean changed,int l,int t,int r,int b) {
+        if (companion) {
+            place(videoBox,0,0);
+            place(stop,0,getHeight()-stop.getMeasuredHeight());
+            return;
+        }
         int axis=stacked?getHeight():getWidth();
         int a=flipped?axis-bar-split:split;
         int nav=flipped?a+bar:0, media=flipped?0:a+bar;
