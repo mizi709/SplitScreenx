@@ -17,6 +17,8 @@ public final class SplitLayout extends FrameLayout implements DividerView.Callba
     public static void changed() { if (listener != null) listener.run(); }
     public static SplitLayout current() { return car != null ? car : preview; }
     public static boolean inCar() { return car != null; }
+    public static boolean carReady() { return car != null && car.resumed && !car.released; }
+    private MapWindow mirror;
     private final boolean projected;
     private final SharedPreferences prefs;
     private final PowerManager power;
@@ -87,7 +89,7 @@ public final class SplitLayout extends FrameLayout implements DividerView.Callba
         flipped = prefs.getBoolean("flip", false);
         third = prefs.getBoolean("third", false);
         eco = prefs.getBoolean("eco", false);
-        ratio = RenderPolicy.clamp(prefs.getFloat("ratio", .36f));
+        ratio = RenderPolicy.clamp(prefs.getFloat("carRatio31", 1f/3f));
         clockBox.setVisibility(third ? VISIBLE : GONE);
         requestLayout();
     }
@@ -108,6 +110,7 @@ public final class SplitLayout extends FrameLayout implements DividerView.Callba
 
     public void setHostFrameRate(int fps) { frameRate = fps; temperature(level); }
     public String status(boolean media) {
+        if (!media && projected) return mirror == null ? "share from phone" : "screen sharing";
         if (media && policy.stopped()) return "thermal pause";
         CarSurfacePane pane = media ? video : map;
         String error = media ? videoError : mapError;
@@ -179,19 +182,36 @@ public final class SplitLayout extends FrameLayout implements DividerView.Callba
 
     private void rejectedMap(FrameLayout box) {
         Context c=getContext();
-        if (projected) {
-            message(box,"Waze",lang(c,"Waze declined this host. Select Waze in Android Auto for navigation.",
-                    "Waze menolak sambungan. Pilih Waze dalam Android Auto untuk navigasi."),
-                    lang(c,"Close SplitScreenX","Tutup SplitScreenX"),v -> {
-                        if (getContext() instanceof com.splitscreenx.auto.car.SplitCarActivity)
-                            ((com.splitscreenx.auto.car.SplitCarActivity)getContext()).leaveSplit();
-                    });
-        } else {
-            message(box,"Waze",lang(c,"Waze declined this host. Try two Android windows on this phone.",
-                    "Waze menolak sambungan. Cuba dua tetingkap Android pada telefon ini."),
-                    lang(c,"Split with Waze","Buka sebelah Waze"),v -> adjacent());
-            phoneWindow(multi);
-        }
+        message(box,"Waze",lang(c,"Use the Android divider to adjust the two phone windows.",
+                "Seret pembahagi Android untuk ubah saiz tetingkap telefon."),
+                lang(c,"Split with Waze","Buka sebelah Waze"),v -> adjacent());
+        phoneWindow(multi);
+    }
+
+    // Android Auto uses its own panel sizes, independent of the phone window manager.
+    private void promptShare() {
+        Context c=getContext();
+        message(mapBox,"Waze",lang(c,"On your phone open SplitScreenX and share the Waze app only.",
+                "Buka SplitScreenX pada telefon dan kongsi app Waze sahaja."),
+                lang(c,"Exit split","Keluar"),v -> {
+                    if (c instanceof com.splitscreenx.auto.car.SplitCarActivity)
+                        ((com.splitscreenx.auto.car.SplitCarActivity)c).leaveSplit();
+                });
+    }
+    void showShare(MapShare service) {
+        mapBox.removeAllViews();
+        mirror=new MapWindow(getContext(),service);
+        mapBox.addView(mirror,new LayoutParams(-1,-1));
+        changed();
+    }
+    void sourceSize(int w,int h) { if(mirror!=null) mirror.source(w,h); }
+    void sourceVisible(boolean visible) { if(mirror!=null) mirror.visibility(visible); }
+    void shareEnded() {
+        if (mirror!=null) mirror.close();
+        mirror=null;
+        mapBox.removeAllViews();
+        if (!released && resumed) promptShare();
+        changed();
     }
 
     private void open(boolean media) {
@@ -239,7 +259,8 @@ public final class SplitLayout extends FrameLayout implements DividerView.Callba
             power.addThermalStatusListener(thermal);
             listening = true;
         } catch (RuntimeException e) { L.w("Thermal status unavailable"); }
-        if (map != null) map.setShown(true);
+        if (projected) promptShare();
+        else if (map != null) map.setShown(true);
         else if (mapError == null) open(false);
         offerVideo();
     }
@@ -247,6 +268,7 @@ public final class SplitLayout extends FrameLayout implements DividerView.Callba
     public void onHostPause() {
         if (!resumed) return;
         resumed = false;
+        if (projected && mirror!=null) MapShare.end();
         if (listening) {
             try { power.removeThermalStatusListener(thermal); } catch (RuntimeException ignored) {}
             listening = false;
@@ -335,13 +357,15 @@ public final class SplitLayout extends FrameLayout implements DividerView.Callba
         int available=Math.max(1,(stacked?getHeight():getWidth())-bar);
         float f=(position-bar/2f)/available;
         pending=RenderPolicy.clamp(flipped?1-f:f);
+        for (float snap : new float[]{1f/3f,.5f,2f/3f})
+            if (Math.abs(pending-snap)<.018f) pending=snap;
         float p=(flipped?1-pending:pending)*available+bar/2f;
         guide.setTranslationX(stacked?0:p);
         guide.setTranslationY(stacked?p:0);
     }
     public void onDividerDragEnd() {
         guide.setVisibility(INVISIBLE);
-        prefs.edit().putFloat("ratio",pending).apply();
+        prefs.edit().putFloat("carRatio31",pending).apply();
         configure();
     }
     public void onDividerTap() {

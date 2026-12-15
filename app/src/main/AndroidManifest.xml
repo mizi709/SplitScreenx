@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+
     <queries>
         <package android:name="com.waze" />
         <package android:name="dev.begati.youtubeauto" />
@@ -17,6 +20,8 @@
         android:localeConfig="@xml/locales_config"
         android:supportsRtl="true"
         android:theme="@style/Theme.SplitX">
+
+        <service android:name=".ui.MapShare" android:exported="false" android:foregroundServiceType="mediaProjection" />
 
         <!-- Phone side: setup / settings -->
         <activity
