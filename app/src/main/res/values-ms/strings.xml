@@ -206,5 +206,11 @@
     <string name="surface_phone">Cuba Waze telefon</string>
     <string name="surface_web">Guna YouTube Web</string>
     <string name="surface_missing">Pasang Waze dan YT Auto dalam profil utama dahulu.</string>
-    <string name="surface_info">Gantikan pilihan panel dengan dua sesi eksperimen? Gunakan ketika parkir sahaja. Jika Waze menolak sambungan, cuba UI telefon. YT Auto mungkin memerlukan pilihan video dari telefon.</string>
+    <string name="surface_info">Gantikan pilihan panel dengan dua sesi eksperimen? Gunakan ketika parkir sahaja. Jika Waze menolak sambungan, pilih Waze Live Map atau UI telefon. YT Auto mungkin memerlukan pilihan video dari telefon.</string>
+    <string name="live_map_label">Waze Live Map · Tanpa navigasi</string>
+    <string name="live_map_open">Buka Waze Live Map</string>
+    <string name="live_map_info">Peta web sahaja. Masukkan latitud, longitud. Lokasi asal ialah Kangar. Koordinat disimpan dalam app dan dihantar ke Waze apabila peta dibuka. GPS tidak digunakan.</string>
+    <string name="live_map_invalid">Koordinat tidak sah. Contoh 6.4414, 100.1986</string>
+    <string name="surface_keep">Sesi Car Surface dikekalkan.</string>
+    <string name="surface_share">Gunakan Kongsi → YT Auto untuk kekalkan sesi Car Surface.</string>
 </resources>

@@ -108,7 +108,15 @@ public final class SendToCar {
         int slot = AppList.NAV_PACKAGES.contains(p.pkg) ? Prefs.SLOT_NAV : Prefs.SLOT_MEDIA;
         for (int s = 0; s < prefs.count(); s++) {
             String cur = prefs.component(s);
-            if (cur != null && cur.startsWith(p.pkg + "/") && prefs.user(s) == p.user) slot = s; // already there
+            if (cur != null && cur.startsWith(p.pkg + "/") && prefs.user(s) == p.user) {
+                slot = s;
+                if (AppList.direct(cur)) {
+                    SplitLayout screen = SplitLayout.live();
+                    if (screen != null) screen.setMaximized(-1);
+                    cb.onResult(Tr.s(app, R.string.surface_keep), true);
+                    return;
+                }
+            }
         }
         String label = AppList.targetLabel(app, p.comp, p.user);
         String where = Tr.s(app, slot == Prefs.SLOT_NAV ? R.string.kind_map : slot == Prefs.SLOT_EXTRA ? R.string.kind_extra : R.string.kind_media);

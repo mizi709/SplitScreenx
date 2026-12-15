@@ -202,6 +202,8 @@ public class WebPane extends FrameLayout {
                 || (prefs.triple() && web.equals(prefs.component(Prefs.SLOT_EXTRA)));
         int n = openEverywhere(c, input);
         if (n == 0 && !configured) {
+            if (com.splitscreenx.auto.AppList.direct(prefs.component(Prefs.SLOT_MEDIA)))
+                return Tr.s(c, R.string.surface_share);
             prefs.setWebUrl(Prefs.SLOT_MEDIA, normalize(input));
             SplitLayout live = SplitLayout.live();
             if (live != null) {

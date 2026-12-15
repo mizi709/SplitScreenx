@@ -42,6 +42,7 @@ public final class AppList {
 
     /** Pane target for SplitScreenX's own browser pane (YouTube / web), drawn in the car window. */
     // Virtual targets are never passed to ActivityManager.
+    public static final String WAZE_LIVE = "native:waze-live";
     public static final String WAZE_SURFACE = "com.waze/.SplitXSurface";
     public static final String YT_SURFACE = "dev.begati.youtubeauto/.SplitXSurface";
 
@@ -116,6 +117,8 @@ public final class AppList {
         // our own browser pane: first for media, after the suggested apps for the map
         int nr = slot == Prefs.SLOT_MEDIA ? -1 : preferred.size() * 2;
         out.add(new Entry(label(c, NATIVE_WEB), NATIVE_WEB, "native", icon(c, NATIVE_WEB), nr, -1, null));
+        if (slot == Prefs.SLOT_NAV) out.add(new Entry(label(c, WAZE_LIVE), WAZE_LIVE,
+                "native", icon(c, WAZE_LIVE), -1, -1, null));
         String direct = slot == Prefs.SLOT_NAV ? WAZE_SURFACE : YT_SURFACE;
         String pkg = direct.substring(0, direct.indexOf('/'));
         if (c.getPackageManager().getLaunchIntentForPackage(pkg) != null) {
@@ -190,6 +193,7 @@ public final class AppList {
 
     /** @return the app label, or null if this user does not have the app installed. */
     public static String label(Context c, String component) {
+        if (WAZE_LIVE.equals(component)) return Tr.s(c, R.string.live_map_label);
         if (WAZE_SURFACE.equals(component)) return "Waze · Car Surface β";
         if (YT_SURFACE.equals(component)) return "YT Auto · Car Surface β";
         if (NATIVE_WEB.equals(component)) return Tr.s(c, R.string.native_web_label);
@@ -219,6 +223,7 @@ public final class AppList {
     }
 
     public static Drawable icon(Context c, String component) {
+        if (WAZE_LIVE.equals(component)) return icon(c, WAZE_SURFACE);
         if (direct(component)) {
             try { return c.getPackageManager().getApplicationIcon(component.split("/")[0]); }
             catch (PackageManager.NameNotFoundException e) { return null; }

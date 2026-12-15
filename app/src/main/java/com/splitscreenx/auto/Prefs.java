@@ -12,6 +12,15 @@ public final class Prefs {
     public static final int SLOT_MEDIA = 1;
     public static final int SLOT_EXTRA = 2;
 
+    public String mapCenter() {
+        String value = MapCenter.parse(sp.getString("waze_center", null));
+        return value != null ? value : "6.4414,100.1986"; // Kangar, not a GPS fix
+    }
+
+    public void setMapCenter(String coords) {
+        sp.edit().putString("waze_center", MapCenter.parse(coords)).apply();
+    }
+
     public boolean triple() {
         return sp.getBoolean("third_pane", false);
     }

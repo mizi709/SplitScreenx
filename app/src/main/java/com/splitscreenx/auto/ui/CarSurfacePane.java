@@ -38,7 +38,7 @@ final class CarSurfacePane extends FrameLayout implements ServiceConnection, Tex
         super(c);
         this.pkg = pkg;
         this.failure = failure;
-        app = c.getApplicationContext();
+        app = com.splitscreenx.auto.App.get();
         texture = new TextureView(c);
         texture.setSurfaceTextureListener(this);
         addView(texture, new LayoutParams(-1, -1));
@@ -194,6 +194,7 @@ final class CarSurfacePane extends FrameLayout implements ServiceConnection, Tex
         if (!shown) {
             main.removeCallbacks(timeout);
             detachSurface();
+            firstFrame = false;
             if (resumed) attempt(() -> client.onAppPause(done("pause", null)));
             resumed = false;
             return;
@@ -232,6 +233,7 @@ final class CarSurfacePane extends FrameLayout implements ServiceConnection, Tex
 
     public void onSurfaceTextureAvailable(SurfaceTexture st, int w, int h) {
         if (closed) return;
+        firstFrame = false;
         output = new Surface(st);
         sync();
     }

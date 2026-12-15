@@ -590,6 +590,23 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
                         refreshApps();
                     }).show();
         }), topLp(8));
+        c.addView(Ui.button(this, t(R.string.live_map_open), v -> {
+            EditText coords = new EditText(this);
+            coords.setSingleLine(true);
+            coords.setText(prefs.mapCenter());
+            new AlertDialog.Builder(this).setTitle("Waze Live Map")
+                    .setMessage(t(R.string.live_map_info)).setView(coords)
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .setPositiveButton(android.R.string.ok, (d, w) -> {
+                        String center = MapCenter.parse(coords.getText().toString());
+                        if (center == null) { toast(t(R.string.live_map_invalid)); return; }
+                        prefs.setMapCenter(center);
+                        com.splitscreenx.auto.ui.SplitLayout live = com.splitscreenx.auto.ui.SplitLayout.live();
+                        if (live != null) live.setPaneTarget(0, AppList.WAZE_LIVE, -1, false);
+                        else prefs.setTarget(0, AppList.WAZE_LIVE, -1);
+                        refreshApps();
+                    }).show();
+        }), topLp(6));
         c.addView(Ui.text(this, t(R.string.apps_clone_hint), 12, Ui.TEXT_DIM), topLp(8));
         c.addView(Ui.button(this, t(R.string.clone_auto_button), v -> showCloneAutoDialog()), topLp(6));
 

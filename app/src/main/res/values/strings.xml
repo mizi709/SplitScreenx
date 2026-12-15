@@ -207,5 +207,11 @@
     <string name="surface_phone">Try Waze phone UI</string>
     <string name="surface_web">Use YouTube Web</string>
     <string name="surface_missing">Install Waze and YT Auto in the main profile first.</string>
-    <string name="surface_info">Replace the panel selection with two experimental sessions? Use only while parked. If Waze refuses, try its phone UI. You may need to select a video on the phone in YT Auto.</string>
+    <string name="surface_info">Replace the panel selection with two experimental sessions? Use only while parked. If Waze refuses, choose Waze Live Map or the phone UI. You may need to select a video on the phone in YT Auto.</string>
+    <string name="live_map_label">Waze Live Map · No navigation</string>
+    <string name="live_map_open">Open Waze Live Map</string>
+    <string name="live_map_info">Web map only. Enter latitude, longitude. Default is Kangar. The app saves the coordinates and sends them to Waze when the map opens. No GPS access.</string>
+    <string name="live_map_invalid">Invalid coordinates. Example 6.4414, 100.1986</string>
+    <string name="surface_keep">Kept the Car Surface session.</string>
+    <string name="surface_share">Use Share → YT Auto to keep the Car Surface session.</string>
 </resources>
