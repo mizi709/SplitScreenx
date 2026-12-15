@@ -14,13 +14,14 @@ if (keystorePropsFile.exists()) keystorePropsFile.withInputStream { keystoreProp
 android {
     namespace 'com.splitscreenx.auto'
     compileSdk 35
+    sourceSets.main.java.srcDirs = ['src/standalone/java']
 
     defaultConfig {
         applicationId 'com.splitscreenx.auto'
         minSdk 29
         targetSdk 34
-        versionCode 20
-        versionName '2.5.0'
+        versionCode 21
+        versionName '3.0.0'
     }
 
     signingConfigs {
@@ -90,7 +91,28 @@ dependencies {
     // Also referenced by the aauto-sdk car UI widgets (PagedListView etc.).
     implementation 'androidx.recyclerview:recyclerview:1.3.2'
     implementation 'androidx.cardview:cardview:1.0.0' // app:cardBackgroundColor in aauto layouts
-    implementation 'dev.rikka.shizuku:api:13.1.5'
-    implementation 'dev.rikka.shizuku:provider:13.1.5'
-    implementation 'org.lsposed.hiddenapibypass:hiddenapibypass:6.1'
+}
+
+// Verify what ships, including transitive code and merged manifest, before publication.
+tasks.matching { it.name == 'assembleRelease' }.configureEach {
+    doLast {
+        def apk = file("$buildDir/outputs/apk/release/SplitScreenX-3.0.0-release.apk")
+        def names = ['shizuku','splituserservice','shellbridge','hiddenapibypass','sendtocartile']
+        int count = 0
+        boolean host = false
+        new java.util.zip.ZipFile(apk).withCloseable { zip ->
+            zip.entries().each { entry ->
+                if (entry.name.endsWith('.dex') || entry.name == 'AndroidManifest.xml') {
+                    def data = new String(zip.getInputStream(entry).bytes, 'ISO-8859-1')
+                        .replace(Character.toString((char)0), '').toLowerCase(Locale.ROOT)
+                    names.each { n -> if (data.contains(n)) throw new GradleException("Unexpected $n in $entry.name") }
+                    if (entry.name.endsWith('.dex')) count++
+                    if (data.contains('lcom/splitscreenx/auto/ui/CarSurfacePane;'.toLowerCase(Locale.ROOT))) host = true
+                }
+            }
+        }
+        if (!host || !count) throw new GradleException('Missing standalone host')
+        println "STANDALONE VERIFIED: $count dex, manifest, host present"
+        println "APK SHA256 " + java.security.MessageDigest.getInstance('SHA-256').digest(apk.bytes).encodeHex()
+    }
 }

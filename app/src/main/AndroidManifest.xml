@@ -1,25 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <!-- YouTube / Web pane: our own browser on the car screen -->
-    <uses-permission android:name="android.permission.INTERNET" />
-    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-
     <queries>
         <package android:name="com.waze" />
         <package android:name="dev.begati.youtubeauto" />
         <package android:name="com.google.android.projection.gearhead" />
-        <package android:name="moe.shizuku.privileged.api" />
-        <intent>
-            <action android:name="android.intent.action.MAIN" />
-            <category android:name="android.intent.category.LAUNCHER" />
-        </intent>
-        <!-- Send to car: never send the home screen -->
-        <intent>
-            <action android:name="android.intent.action.MAIN" />
-            <category android:name="android.intent.category.HOME" />
-        </intent>
     </queries>
 
     <application
@@ -44,41 +29,7 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- YouTube app → Share → SplitScreenX: plays in the car's YouTube/Web pane -->
-            <intent-filter>
-                <action android:name="android.intent.action.SEND" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="text/plain" />
-            </intent-filter>
         </activity>
-
-        <!-- Phone side: car remote for a passenger (layout drawing, apps, divider, Send to car).
-             Also opened by a long press on the "Send to car" tile. -->
-        <activity
-            android:name=".RemoteActivity"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
-            android:exported="true"
-            android:label="@string/remote_title"
-            android:launchMode="singleTask"
-            android:resizeableActivity="true"
-            android:taskAffinity="com.splitscreenx.auto.remote">
-            <intent-filter>
-                <action android:name="android.service.quicksettings.action.QS_TILE_PREFERENCES" />
-            </intent-filter>
-        </activity>
-
-        <!-- Quick Settings tile: the app open on the phone moves into a car pane -->
-        <service
-            android:name=".SendToCarTile"
-            android:exported="true"
-            android:icon="@drawable/ic_tile_car"
-            android:label="@string/tile_label"
-            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
-            <intent-filter>
-                <action android:name="android.service.quicksettings.action.QS_TILE" />
-            </intent-filter>
-        </service>
-
         <!-- Phone side: test the split view without a car -->
         <activity
             android:name=".PreviewActivity"
@@ -86,17 +37,6 @@
             android:exported="false"
             android:resizeableActivity="true"
             android:screenOrientation="fullUser"
-            android:theme="@style/Theme.SplitX.Fullscreen" />
-
-        <!-- Pane self-test (SurfaceView layer). Own task affinity so it never joins the
-             MainActivity task on the phone screen. Exported so the shell can start it. -->
-        <activity
-            android:name=".TestPatternActivity"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|density|uiMode"
-            android:excludeFromRecents="true"
-            android:exported="true"
-            android:resizeableActivity="true"
-            android:taskAffinity="com.splitscreenx.auto.testpattern"
             android:theme="@style/Theme.SplitX.Fullscreen" />
 
         <!-- Android Auto (legacy projection API, aauto-sdk) -->
@@ -129,13 +69,5 @@
             android:name="com.google.android.gms.car.notification.SmallIcon"
             android:resource="@drawable/ic_launcher_foreground" />
 
-        <!-- Shizuku binder delivery -->
-        <provider
-            android:name="rikka.shizuku.ShizukuProvider"
-            android:authorities="${applicationId}.shizuku"
-            android:enabled="true"
-            android:exported="true"
-            android:multiprocess="false"
-            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
     </application>
 </manifest>
