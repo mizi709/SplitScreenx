@@ -17,7 +17,7 @@ public final class SplitLayout extends FrameLayout implements DividerView.Callba
     public static void changed() { if (listener != null) listener.run(); }
     public static SplitLayout current() { return car != null ? car : preview; }
     public static boolean inCar() { return car != null; }
-    public static boolean carReady() { return car != null && car.resumed && !car.released; }
+    public static boolean carReady() { return car != null && car.resumed && !car.released && !car.companion; }
     private MapWindow mirror;
     private final boolean projected;
     private final SharedPreferences prefs;
@@ -90,7 +90,17 @@ public final class SplitLayout extends FrameLayout implements DividerView.Callba
         third = prefs.getBoolean("third", false);
         eco = prefs.getBoolean("eco", false);
         ratio = RenderPolicy.clamp(prefs.getFloat("carRatio31", 1f/3f));
-        clockBox.setVisibility(third ? VISIBLE : GONE);
+        if (projected) {
+            companion=prefs.getBoolean("carCard32",false);
+            if (companion) {
+                MapShare.end();
+                guide.setVisibility(INVISIBLE);
+            }
+            mapBox.setVisibility(companion ? GONE : VISIBLE);
+            divider.setVisibility(companion ? GONE : VISIBLE);
+            stop.setVisibility(companion && video!=null ? VISIBLE : GONE);
+        }
+        clockBox.setVisibility(!companion && third ? VISIBLE : GONE);
         requestLayout();
     }
 
@@ -110,6 +120,7 @@ public final class SplitLayout extends FrameLayout implements DividerView.Callba
 
     public void setHostFrameRate(int fps) { frameRate = fps; temperature(level); }
     public String status(boolean media) {
+        if (!media && projected && companion) return "internal map off · check dashboard";
         if (!media && projected) return mirror == null ? "share from phone" : "screen sharing";
         if (media && policy.stopped()) return "thermal pause";
         CarSurfacePane pane = media ? video : map;

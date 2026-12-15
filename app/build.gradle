@@ -20,8 +20,8 @@ android {
         applicationId 'com.splitscreenx.auto'
         minSdk 29
         targetSdk 34
-        versionCode 23
-        versionName '3.1.0'
+        versionCode 24
+        versionName '3.2.0'
     }
 
     signingConfigs {
@@ -96,7 +96,7 @@ dependencies {
 // Verify what ships, including transitive code and merged manifest, before publication.
 tasks.matching { it.name == 'assembleRelease' }.configureEach {
     doLast {
-        def apk = file("$buildDir/outputs/apk/release/SplitScreenX-3.1.0-release.apk")
+        def apk = file("$buildDir/outputs/apk/release/SplitScreenX-3.2.0-release.apk")
         def names = ['shizuku','splituserservice','shellbridge','hiddenapibypass','sendtocartile']
         int count = 0
         boolean host = false

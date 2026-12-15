@@ -4,6 +4,10 @@ import android.app.*;
 import android.content.*;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.UserHandle;
+import android.content.pm.LauncherApps;
+import android.content.pm.LauncherActivityInfo;
+import java.util.ArrayList;
 import android.view.*;
 import android.widget.*;
 import com.splitscreenx.auto.ui.SplitLayout;
@@ -18,6 +22,47 @@ public class MainActivity extends Activity {
     private EditText destination;
     private Button preview, send, share;
     private static final int SHARE=310;
+    private void checkWaze() {
+        LauncherApps launcher=getSystemService(LauncherApps.class);
+        ArrayList<LauncherActivityInfo> choices=new ArrayList<>();
+        ArrayList<CharSequence> labels=new ArrayList<>();
+        int other=0;
+        try {
+            for(UserHandle user:launcher.getProfiles()) {
+                try {
+                    for(LauncherActivityInfo info:launcher.getActivityList(SplitLayout.MAP,user)) {
+                        ComponentName name=info.getComponentName();
+                        if(!SplitLayout.MAP.equals(name.getPackageName()) ||
+                                name.getClassName().equals("android.app.AppDetailsActivity")) continue;
+                        boolean here=user.equals(android.os.Process.myUserHandle());
+                        String label=here?t("Current profile","Profil semasa"):
+                                t("Other profile ","Profil lain ")+(++other);
+                        labels.add(getPackageManager().getUserBadgedLabel("Waze · "+label,user));
+                        choices.add(info);
+                        break;
+                    }
+                } catch(RuntimeException ignored) { /* Profile locked or restricted. */ }
+            }
+        } catch(RuntimeException ignored) { /* Android can restrict profile discovery. */ }
+        AlertDialog.Builder dialog=new AlertDialog.Builder(this)
+                .setTitle(t("Test navigation · parked only","Uji navigasi · ketika parkir"))
+                .setNegativeButton(android.R.string.cancel,null);
+        if(choices.isEmpty()) {
+            dialog.setMessage(t("No accessible Waze launcher. Open Waze manually.",
+                    "Tiada Waze yang boleh dibuka. Buka Waze secara manual."));
+        } else {
+            if(other==0) dialog.setTitle(t("Only current Waze visible","Hanya Waze semasa kelihatan"));
+            dialog.setItems(labels.toArray(new CharSequence[0]),(d,index)->{
+                LauncherActivityInfo selected=choices.get(index);
+                try {
+                    launcher.startMainActivity(selected.getComponentName(),selected.getUser(),null,null);
+                } catch(RuntimeException e) {
+                    toast(t("Android could not open this profile.","Android gagal membuka profil ini."));
+                }
+            });
+        }
+        dialog.show();
+    }
     private void askShare() {
         if (MapShare.running()) { MapShare.end(); return; }
         if (!SplitLayout.carReady()) {
@@ -25,8 +70,11 @@ public class MainActivity extends Activity {
             return;
         }
         new AlertDialog.Builder(this).setTitle(t("Share Waze only","Kongsi Waze sahaja"))
-                .setMessage(t("While parked, select A single app, then Waze. Never select Entire screen. Android can show everything you select on the car display, including personal messages. If single-app sharing is missing, cancel. Control Waze on the phone. Locking the phone may end sharing.",
-                        "Ketika parkir, pilih Satu app, kemudian Waze. Jangan pilih Seluruh skrin. Semua kandungan yang dipilih boleh dipaparkan di kereta, termasuk mesej peribadi. Batal jika tiada pilihan satu app. Kawal Waze pada telefon. Mengunci telefon boleh menghentikan perkongsian."))
+                .setMessage(t("Is the moving map still visible during navigation with Android Auto connected? While parked, choose A single app and the same Waze profile. Cancel if missing. Never share Entire screen. Selected content is visible in the car.",
+                        "Peta masih kelihatan semasa navigasi dengan Android Auto bersambung? Ketika parkir, pilih Satu app dan Waze daripada profil yang sama. Batal jika tiada. Jangan kongsi Seluruh skrin. Kandungan pilihan akan kelihatan di kereta."))
+                .setNeutralButton(t("Turns only","Belokan sahaja"),(d,w)->toast(t(
+                        "Use Waze directly on Android Auto. Sharing would show the same list.",
+                        "Buka Waze terus di Android Auto. Perkongsian akan tunjuk senarai yang sama.")))
                 .setNegativeButton(android.R.string.cancel,null)
                 .setPositiveButton(android.R.string.ok,(d,w)->{
                     try {
@@ -71,6 +119,7 @@ public class MainActivity extends Activity {
         sw.setOnCheckedChangeListener((b,on)->{
             prefs.edit().putBoolean(key,on).apply();
             if (SplitLayout.current()!=null) SplitLayout.current().configure();
+            refresh();
         });
         put(box,sw,3);
     }
@@ -95,6 +144,9 @@ public class MainActivity extends Activity {
         put(c,waze,12); put(c,yt,8);
         preview=Ui.accentButton(this,t("Test on phone","Uji pada telefon"),v->startActivity(new Intent(this,PreviewActivity.class)));
         put(c,preview,16);
+        put(c,Ui.button(this,t("Check Waze profile","Semak profil Waze"),v->checkWaze()),10);
+        put(c,Ui.text(this,t("Park first. Connect Android Auto, then start a route in Waze. Try another profile only if it is yours and unmanaged. If you see turns only, skip sharing.",
+                "Parkir dahulu. Sambung Android Auto dan mulakan laluan dalam Waze. Cuba profil lain hanya jika milik sendiri dan tidak diurus organisasi. Jika hanya senarai belokan muncul, jangan kongsi."),14,Ui.TEXT_DIM),8);
         share=Ui.accentButton(this,t("Share Waze to car","Kongsi Waze ke kereta"),v->askShare());
         if(android.os.Build.VERSION.SDK_INT>=34) put(c,share,10);
         put(c,Ui.text(this,t("Car mode needs Android single-app sharing. Select Waze only. The map follows the phone display and is view-only here.",
@@ -113,9 +165,12 @@ public class MainActivity extends Activity {
         put(c,destination,8);
         send=Ui.accentButton(this,t("Send to Waze panel","Hantar ke panel Waze"),v->route(true));
         put(c,send,10);
-        put(c,Ui.button(this,t("Open Waze separately","Buka Waze secara berasingan"),v->route(false)),8);
+        put(c,Ui.button(this,t("Open Waze · current profile","Buka Waze · profil semasa"),v->route(false)),8);
         put(c,Ui.text(this,t("Opening Waze separately may replace the split view.","Waze berasingan boleh menggantikan paparan dua panel."),13,Ui.TEXT_DIM),8);
         c=card(t("Display and power","Paparan dan kuasa"));
+        toggle(c,"carCard32",t("Use external Android Auto map card","Guna kad peta Android Auto"));
+        put(c,Ui.text(this,t("Only if Android Auto already shows Waze beside this app. Stops sharing and hides the internal map. Android Auto controls the card and its size.",
+                "Hanya jika Android Auto sudah memaparkan Waze di sisi app ini. Perkongsian dihentikan dan panel peta dalaman disembunyikan. Android Auto mengawal kad dan saiznya."),14,Ui.TEXT_DIM),8);
         toggle(c,"eco",t("Eco · video at 75% scale","Jimat · skala video 75%"));
         toggle(c,"flip",t("Swap panel positions","Tukar sisi panel"));
         toggle(c,"third",t("Third panel · clock and thermal status","Panel ketiga · jam dan status haba"));
@@ -175,10 +230,11 @@ public class MainActivity extends Activity {
     private void refresh(){
         SplitLayout s=SplitLayout.current();
         status.setText(s==null?t("Waiting for a session","Menunggu sesi"):SplitLayout.inCar()?"Android Auto":t("Phone preview","Pratonton telefon"));
-        waze.setText("Waze   ·   "+(s==null?mapReady:s.status(false)));
+        waze.setText(s==null?t("Waze · current profile · ","Waze · profil semasa · ")+mapReady:"Waze   ·   "+s.status(false));
         yt.setText("YT Auto   ·   "+(s==null?videoReady:s.status(true)));
         preview.setVisibility(s==null?View.VISIBLE:View.GONE);
         send.setVisibility(SplitLayout.inCar()?View.GONE:View.VISIBLE);
+        share.setEnabled(MapShare.running() || !prefs.getBoolean("carCard32",false));
         share.setText(MapShare.running()?t("Stop sharing","Henti perkongsian"):t("Share Waze to car","Kongsi Waze ke kereta"));
         send.setEnabled(s!=null);
         send.setAlpha(s==null?.45f:1f);
