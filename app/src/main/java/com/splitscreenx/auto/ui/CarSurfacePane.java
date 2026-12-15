@@ -8,6 +8,8 @@ import android.os.*;
 import android.view.*;
 import android.widget.FrameLayout;
 import androidx.car.app.*;
+import androidx.car.app.navigation.INavigationHost;
+import androidx.car.app.versioning.CarAppApiLevels;
 import androidx.car.app.serialization.Bundleable;
 import com.splitscreenx.auto.L;
 
@@ -26,6 +28,10 @@ final class CarSurfacePane extends FrameLayout implements ServiceConnection, Tex
     private final GestureDetector gestures;
     private final ScaleGestureDetector pinch;
     private ICarApp client;
+    private ComponentName service;
+    private IAppManager manager;
+    private boolean templatePending, templateDirty;
+    private final Runnable refresh = this::requestTemplate;
     private ISurfaceCallback renderer;
     private Surface output;
     private Bundleable attached;
@@ -93,7 +99,9 @@ final class CarSurfacePane extends FrameLayout implements ServiceConnection, Tex
         return new IOnDoneCallback.Stub() {
             public int getInterfaceVersion() { return 1; }
             public void onFailure(Bundleable error) {
-                main.post(() -> fail(stage + " rejected"));
+                main.post(() -> {
+                    if (!closed) fail(stage + " " + failureKind(error));
+                });
             }
             public void onSuccess(Bundleable response) {
                 if (next != null) main.post(() -> attempt(next));
@@ -101,9 +109,106 @@ final class CarSurfacePane extends FrameLayout implements ServiceConnection, Tex
         };
     }
 
+    // Do not record remote exception text, trip data, searches, or coordinates.
+    private static String failureKind(Bundleable error) {
+        try {
+            Object value = error == null ? null : error.get();
+            if (value instanceof FailureResponse) {
+                FailureResponse failure = (FailureResponse) value;
+                if (failure.getErrorType() == FailureResponse.SECURITY_EXCEPTION) return "security rejected";
+                return "error " + failure.getErrorType();
+            }
+        } catch (Exception ignored) {}
+        return "rejected (unknown)";
+    }
+
+    private final INavigationHost navigation = new INavigationHost.Stub() {
+        public int getInterfaceVersion() { return 1; }
+        public void navigationStarted() { L.i("CarSurface " + pkg + ": navigation started"); }
+        public void navigationEnded() { L.i("CarSurface " + pkg + ": navigation ended"); }
+        public void updateTrip(Bundleable trip) {}
+        public void setVoiceAssistantCapabilities(Bundleable capabilities) {}
+    };
+
+    private void loadManager() throws Exception {
+        client.getManager(CarContext.APP_SERVICE, new IOnDoneCallback.Stub() {
+            public int getInterfaceVersion() { return 1; }
+            public void onFailure(Bundleable error) { L.w("CarSurface " + pkg + ": app manager unavailable"); }
+            public void onSuccess(Bundleable response) {
+                main.post(() -> {
+                    if (closed) return;
+                    try {
+                        manager = (IAppManager) response.get();
+                        requestTemplate();
+                    } catch (Exception e) { L.w("CarSurface " + pkg + ": unsupported app manager"); }
+                });
+            }
+        });
+    }
+
+    // Request the template to allow clients to initialise their map. Only the Surface is rendered.
+    private void requestTemplate() {
+        if (closed || manager == null || !resumed) return;
+        if (templatePending) { templateDirty = true; return; }
+        templatePending = true;
+        templateDirty = false;
+        try {
+            manager.getTemplate(new IOnDoneCallback.Stub() {
+                public int getInterfaceVersion() { return 1; }
+                public void onSuccess(Bundleable ignored) { main.post(() -> completeTemplate()); }
+                public void onFailure(Bundleable ignored) {
+                    L.w("CarSurface " + pkg + ": template unavailable");
+                    main.post(() -> completeTemplate());
+                }
+            });
+        } catch (Exception e) { templatePending = false; }
+    }
+
+    private void completeTemplate() {
+        templatePending = false;
+        if (templateDirty && !closed) main.postDelayed(refresh, 100);
+    }
+
+    void back() {
+        if (!closed && resumed && manager != null) {
+            try { manager.onBackPressed(optional("back")); }
+            catch (Exception e) { L.w("CarSurface back unavailable"); }
+        }
+    }
+
+    private IOnDoneCallback optional(String operation) {
+        return new IOnDoneCallback.Stub() {
+            public int getInterfaceVersion() { return 1; }
+            public void onSuccess(Bundleable response) {
+                L.i("CarSurface " + pkg + ": " + operation + " delivered");
+            }
+            public void onFailure(Bundleable error) {
+                main.post(() -> {
+                    if (closed) return;
+                    L.w("CarSurface " + pkg + ": " + operation + " " + failureKind(error));
+                    android.widget.Toast.makeText(app, com.splitscreenx.auto.R.string.nav_unavailable,
+                            android.widget.Toast.LENGTH_LONG).show();
+                });
+            }
+        };
+    }
+
+    boolean navigate(String geo) {
+        if (closed || !resumed || !firstFrame || !"com.waze".equals(pkg)) return false;
+        try {
+            Intent destination = new Intent(CarContext.ACTION_NAVIGATE, android.net.Uri.parse(geo))
+                    .setComponent(service);
+            client.onNewIntent(destination, optional("destination"));
+            return true;
+        } catch (Exception e) { return false; }
+    }
+
     private final IAppHost appHost = new IAppHost.Stub() {
         public int getInterfaceVersion() { return 1; }
-        public void invalidate() {}
+        public void invalidate() {
+            main.removeCallbacks(refresh);
+            main.postDelayed(refresh, 80);
+        }
         public void showToast(CharSequence s, int duration) {}
         public void sendLocation(android.location.Location l) {}
         public void showAlert(Bundleable b) {}
@@ -123,7 +228,8 @@ final class CarSurfacePane extends FrameLayout implements ServiceConnection, Tex
         public int getInterfaceVersion() { return 1; }
         public void startCarApp(Intent i) {}
         public IBinder getHost(String type) {
-            return "app".equals(type) ? appHost.asBinder() : null;
+            if (CarContext.NAVIGATION_SERVICE.equals(type) && "com.waze".equals(pkg)) return navigation.asBinder();
+            return CarContext.APP_SERVICE.equals(type) ? appHost.asBinder() : null;
         }
         public void finish() { main.post(() -> fail("session ended")); }
     };
@@ -151,10 +257,32 @@ final class CarSurfacePane extends FrameLayout implements ServiceConnection, Tex
         if (closed || connected) return;
         connected = true;
         client = ICarApp.Stub.asInterface(binder);
-        phase = "handshake";
-        attempt(() -> client.onHandshakeCompleted(Bundleable.create(new HandshakeInfo(app.getPackageName(), 5)),
-                done(phase, this::createSession)));
+        service = name;
+        phase = "app info";
+        attempt(() -> client.getAppInfo(new IOnDoneCallback.Stub() {
+            public int getInterfaceVersion() { return 1; }
+            public void onFailure(Bundleable error) {
+                main.post(() -> { if (!closed) fail("app info " + failureKind(error)); });
+            }
+            public void onSuccess(Bundleable response) {
+                main.post(() -> attempt(() -> {
+                    AppInfo info = (AppInfo) response.get();
+                    int min = info.getMinCarAppApiLevel(), max = info.getLatestCarAppApiLevel();
+                    int local = CarAppApiLevels.getLatest();
+                    int api = SessionApi.choose(min, max, local);
+                    L.i("CarSurface " + pkg + ": client API " + min + "-" + max + ", host max " + local + ", chosen " + api);
+                    if (api < 1) { fail("incompatible Car API"); return; }
+                    phase = "handshake";
+                    client.onHandshakeCompleted(Bundleable.create(new HandshakeInfo(app.getPackageName(), api)),
+                            done(phase, () -> {
+                                L.i("CarSurface " + pkg + ": handshake accepted");
+                                createSession();
+                            }));
+                }));
+            }
+        }));
     }
+
     public void onServiceDisconnected(ComponentName n) { fail("disconnected"); }
     public void onNullBinding(ComponentName n) { fail("null binding"); }
     public void onBindingDied(ComponentName n) { fail("binding died"); }
@@ -173,12 +301,15 @@ final class CarSurfacePane extends FrameLayout implements ServiceConnection, Tex
         cfg.smallestScreenWidthDp = Math.min(cfg.screenWidthDp, cfg.screenHeightDp);
         cfg.orientation = getWidth() > getHeight() ? Configuration.ORIENTATION_LANDSCAPE : Configuration.ORIENTATION_PORTRAIT;
         cfg.uiMode = (cfg.uiMode & ~Configuration.UI_MODE_TYPE_MASK) | Configuration.UI_MODE_TYPE_CAR;
-        client.onAppCreate(host, new Intent(Intent.ACTION_MAIN), cfg, done(phase, () -> {
+        client.onAppCreate(host, new Intent(Intent.ACTION_MAIN).setComponent(service), cfg, done(phase, () -> {
             phase = "start";
             client.onAppStart(done(phase, () -> {
                 started = true;
                 phase = "surface";
                 sync();
+                if (!closed && "com.waze".equals(pkg)) {
+                    try { loadManager(); } catch (Exception e) { L.w("Waze app manager unavailable"); }
+                }
             }));
         }));
     }
@@ -270,5 +401,6 @@ final class CarSurfacePane extends FrameLayout implements ServiceConnection, Tex
         output = null;
         renderer = null;
         client = null;
+        manager = null;
     }
 }

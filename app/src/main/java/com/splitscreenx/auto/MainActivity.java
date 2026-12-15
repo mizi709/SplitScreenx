@@ -554,6 +554,55 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
 
     // ------------------------------------------------------------------ apps
 
+    private void wazeDestination() {
+        EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setHint(t(R.string.nav_hint));
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle(t(R.string.nav_waze))
+                .setView(input).setMessage(t(R.string.nav_help))
+                .setNegativeButton(android.R.string.cancel, null)
+                .setNeutralButton(t(R.string.nav_external), null)
+                .setPositiveButton(t(R.string.nav_panel), null).create();
+        dialog.show();
+        for (int button : new int[]{AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEUTRAL}) {
+            dialog.getButton(button).setOnClickListener(v -> {
+                String value = input.getText().toString().trim();
+                String pair = MapCenter.parse(value);
+                if (value.isEmpty() || value.length() > 256 || (pair == null && value.matches("[0-9.,+ -]+"))) {
+                    input.setError(t(R.string.nav_hint));
+                    return;
+                }
+                boolean panel = button == AlertDialog.BUTTON_POSITIVE;
+                com.splitscreenx.auto.ui.SplitLayout live = com.splitscreenx.auto.ui.SplitLayout.live();
+                com.splitscreenx.auto.ui.PaneView nav = live == null ? null : live.pane(Prefs.SLOT_NAV);
+                if (panel) {
+                    if (nav == null) { toast(t(R.string.nav_unavailable)); return; }
+                    String geo = pair != null ? "geo:" + pair :
+                            "geo:0,0?q=" + android.net.Uri.encode(value).replace("%20", "+");
+                    if (nav.navigateWaze(geo)) {
+                        dialog.dismiss();
+                        return;
+                    }
+                    if (nav.wazeDisplay() <= 0) { toast(t(R.string.nav_unavailable)); return; }
+                }
+                android.net.Uri uri = android.net.Uri.parse("https://www.waze.com/ul").buildUpon()
+                        .appendQueryParameter(pair == null ? "q" : "ll", pair == null ? value : pair)
+                        .appendQueryParameter("navigate", "yes").appendQueryParameter("utm_source", getPackageName()).build();
+                Intent intent = new Intent(Intent.ACTION_VIEW, uri).setPackage("com.waze")
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                try {
+                    if (panel) startActivity(intent, android.app.ActivityOptions.makeBasic()
+                            .setLaunchDisplayId(nav.wazeDisplay()).toBundle());
+                    else startActivity(intent);
+                    dialog.dismiss();
+                } catch (RuntimeException e) {
+                    L.w("Waze intent: " + e.getClass().getSimpleName());
+                    toast(t(R.string.nav_unavailable));
+                }
+            });
+        }
+    }
+
     private View buildAppsCard() {
         LinearLayout c = card(t(R.string.card_apps));
         // phone remote for the car screen (passenger): layout diagram, apps, divider, Send to car
@@ -590,23 +639,7 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
                         refreshApps();
                     }).show();
         }), topLp(8));
-        c.addView(Ui.button(this, t(R.string.live_map_open), v -> {
-            EditText coords = new EditText(this);
-            coords.setSingleLine(true);
-            coords.setText(prefs.mapCenter());
-            new AlertDialog.Builder(this).setTitle("Waze Live Map")
-                    .setMessage(t(R.string.live_map_info)).setView(coords)
-                    .setNegativeButton(android.R.string.cancel, null)
-                    .setPositiveButton(android.R.string.ok, (d, w) -> {
-                        String center = MapCenter.parse(coords.getText().toString());
-                        if (center == null) { toast(t(R.string.live_map_invalid)); return; }
-                        prefs.setMapCenter(center);
-                        com.splitscreenx.auto.ui.SplitLayout live = com.splitscreenx.auto.ui.SplitLayout.live();
-                        if (live != null) live.setPaneTarget(0, AppList.WAZE_LIVE, -1, false);
-                        else prefs.setTarget(0, AppList.WAZE_LIVE, -1);
-                        refreshApps();
-                    }).show();
-        }), topLp(6));
+        c.addView(Ui.button(this, t(R.string.nav_waze), v -> wazeDestination()), topLp(6));
         c.addView(Ui.text(this, t(R.string.apps_clone_hint), 12, Ui.TEXT_DIM), topLp(8));
         c.addView(Ui.button(this, t(R.string.clone_auto_button), v -> showCloneAutoDialog()), topLp(6));
 

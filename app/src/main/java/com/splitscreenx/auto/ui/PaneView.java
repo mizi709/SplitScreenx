@@ -124,28 +124,8 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
     /** Native mode ({@link AppList#NATIVE_WEB}): our own WebView, no virtual display. */
     private WebPane web;
     private CarSurfacePane direct;
-    private LiveMapPane mapView;
-
-    private void enterMap() {
-        if (mapView == null) {
-            if (displayId > 0 || creating || launching) dropDisplay();
-            (texture != null ? texture : surfaceView).setVisibility(GONE);
-            fpsLabel.setVisibility(GONE);
-            mapView = new LiveMapPane(getContext(), () -> relaunch(false));
-            addView(mapView, indexOfChild(overlay), new LayoutParams(-1, -1));
-            hideOverlay();
-        }
-        mapView.visible(active && !hidden);
-    }
-
 
     private void closeDirect() {
-        if (mapView != null) {
-            mapView.close();
-            removeView(mapView);
-            mapView = null;
-            if (!released && !isNative()) (texture != null ? texture : surfaceView).setVisibility(VISIBLE);
-        }
         if (direct == null) return;
         CarSurfacePane old = direct;
         direct = null;
@@ -172,8 +152,14 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
             if (released) return;
             boolean map = AppList.WAZE_SURFACE.equals(component);
             showOverlay(t(R.string.surface_error, label(), reason), null,
-                    t(map ? R.string.live_map_open : R.string.surface_web), () -> {
-                        String next = map ? AppList.WAZE_LIVE : AppList.NATIVE_WEB;
+                    t(map ? R.string.surface_phone : R.string.surface_web), () -> {
+                        String next = AppList.NATIVE_WEB;
+                        if (map) {
+                            Intent launch = com.splitscreenx.auto.App.get().getPackageManager()
+                                    .getLaunchIntentForPackage("com.waze");
+                            if (launch == null || launch.getComponent() == null) { requestPicker(); return; }
+                            next = launch.getComponent().flattenToShortString();
+                        }
                         prefs.setTarget(slot, next, -1);
                         setTarget(next, -1);
                     }, true);
@@ -329,12 +315,12 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
 
     /** Pane shows our own browser (runs directly in the Android Auto window). */
     public boolean isNative() {
-        return AppList.NATIVE_WEB.equals(component) || AppList.WAZE_LIVE.equals(component) || AppList.direct(component);
+        return AppList.NATIVE_WEB.equals(component) || AppList.direct(component);
     }
 
     /** BACK makes sense here (hosted app or own browser). */
     public boolean handlesBack() {
-        return displayId > 0 || (web != null && isNative());
+        return displayId > 0 || direct != null || (web != null && isNative());
     }
 
     public boolean isTestPattern() {
@@ -410,7 +396,6 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
     public void onHostPause() {
         active = false;
         if (direct != null) direct.setShown(false);
-        if (mapView != null) mapView.visible(false);
         main.removeCallbacks(fpsTick);
         cancelGesture();
         main.removeCallbacks(poll);
@@ -508,7 +493,17 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
         else ensureSession();
     }
 
+    public boolean navigateWaze(String geo) {
+        return AppList.WAZE_SURFACE.equals(component) && direct != null && direct.navigate(geo);
+    }
+
+    public int wazeDisplay() {
+        return !released && !isNative() && component != null && component.startsWith("com.waze/")
+                && targetUser == -1 && !hidden && !launching ? displayId : -1;
+    }
+
     public void sendBack() {
+        if (direct != null) { direct.back(); return; }
         if (web != null && isNative()) {
             web.back();
             return;
@@ -540,11 +535,6 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
 
     private void ensureSession() {
         if (released) return;
-        if (AppList.WAZE_LIVE.equals(component)) {
-            exitNative();
-            enterMap();
-            return;
-        }
         if (AppList.direct(component)) {
             exitNative();
             enterDirect();
@@ -730,7 +720,7 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
         forceMoveOnce = false;
         int opts = own ? 0 : (move ? ISplitService.LAUNCH_OPT_MOVE_EXISTING : 0)
                 | (forceStop ? ISplitService.LAUNCH_OPT_FORCE_STOP : 0)
-                | (prefs.autoForce() ? ISplitService.LAUNCH_OPT_AUTO_FORCE : 0);
+                | (prefs.autoForce() && !comp.startsWith("com.waze/") ? ISplitService.LAUNCH_OPT_AUTO_FORCE : 0);
         showOverlay(t(R.string.pane_opening, label()), AppList.icon(getContext(), comp), null, null, false);
         run(() -> {
             String r;
@@ -1037,7 +1027,7 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
 
     @Override
     public boolean onInterceptTouchEvent(MotionEvent ev) {
-        if ((web != null || direct != null || mapView != null) && isNative() && overlay.getVisibility() != View.VISIBLE) {
+        if ((web != null || direct != null) && isNative() && overlay.getVisibility() != View.VISIBLE) {
             // our own browser handles its touches directly (no injection)
             if (ev.getActionMasked() == MotionEvent.ACTION_DOWN && host != null) host.onPaneTouched(this);
             return false;
@@ -1148,7 +1138,6 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
         if (hidden == hide) return;
         hidden = hide;
         if (direct != null) direct.setShown(active && !hide);
-        if (mapView != null) mapView.visible(active && !hide);
         if (hide) cancelGesture();
         // SurfaceView: becoming INVISIBLE / VISIBLE destroys / recreates its surface, and the
         // holder callbacks detach / attach it.

@@ -12,15 +12,6 @@ public final class Prefs {
     public static final int SLOT_MEDIA = 1;
     public static final int SLOT_EXTRA = 2;
 
-    public String mapCenter() {
-        String value = MapCenter.parse(sp.getString("waze_center", null));
-        return value != null ? value : "6.4414,100.1986"; // Kangar, not a GPS fix
-    }
-
-    public void setMapCenter(String coords) {
-        sp.edit().putString("waze_center", MapCenter.parse(coords)).apply();
-    }
-
     public boolean triple() {
         return sp.getBoolean("third_pane", false);
     }
@@ -71,6 +62,10 @@ public final class Prefs {
 
     public String component(int slot) {
         String v = sp.getString("comp_" + slot, null);
+        if ("native:waze-live".equals(v)) {
+            v = AppList.WAZE_SURFACE;
+            setTarget(slot, v, -1);
+        }
         if (v == null && slot != SLOT_EXTRA) {
             v = AppList.defaultComponent(App.get(), slot);
             if (v != null) setComponent(slot, v);
