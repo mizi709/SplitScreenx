@@ -58,3 +58,25 @@ java -cp "$d" com.splitscreenx.auto.ui.LayoutHarness
 else
     echo "Prepared Vela tree missing; only panel arithmetic was tested"
 fi
+
+# Optionally verify the final manifest after AGP has resolved namespace and placeholders.
+if [[ "${1:-}" == "--merged" ]]; then
+python3 - <<'PYTHON'
+import xml.etree.ElementTree as ET
+from pathlib import Path
+p=Path("vela/app/build/intermediates/packaged_manifests/debug/processDebugManifestForPackage/AndroidManifest.xml")
+root=ET.parse(p).getroot()
+a="{http://schemas.android.com/apk/res/android}"
+name=a+"name"
+app=root.find("application")
+assert root.get("package")=="com.splitscreenx.auto"
+assert app.get(name)=="app.vela.VelaApp"
+launchers=[item.get(name) for item in app if any(c.get(name)=="android.intent.category.LAUNCHER" for c in item.findall("intent-filter/category"))]
+assert launchers==["com.splitscreenx.auto.MainActivity"],launchers
+services={s.get(name):s for s in app.findall("service")}
+assert services["app.vela.car.VelaCarAppService"].get(a+"exported")=="false"
+assert services["com.splitscreenx.auto.car.SplitCarService"].get(a+"exported")=="true"
+assert not any(q.get(name)=="app.vela" for q in root.findall("queries/package"))
+print("Merged application ID, launcher, internal navigation and projection services verified")
+PYTHON
+fi
