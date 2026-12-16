@@ -88,7 +88,7 @@ old=ET.parse(src/'main/AndroidManifest.xml').getroot()
 for x in old.findall('uses-permission'):
     if x.get(N) not in [y.get(N) for y in r.findall('uses-permission')]: r.insert(0,x)
 for x in old.find('queries'):
-    if x.get(N)!='app.vela': r.find('queries').append(x)
+    if x.get(N)!='app.vela' and x.get(N) not in [q.get(N) for q in r.find('queries')]: r.find('queries').append(x)
 for x in old.find('application'):
     name=x.get(N)
     if name=='com.google.android.gms.car.application': continue
@@ -215,3 +215,26 @@ patch(phone,'        put(root,Ui.button(this,t("Session log"', '''        if(vel
                 .setPositiveButton(android.R.string.ok,null).show();
         }),12);
         put(root,Ui.button(this,t("Session log"''')
+# SplitScreenX owns app updates. Keep Vela's offline data updates.
+for perm in r.findall('uses-permission'):
+    if perm.get(N)=='android.permission.REQUEST_INSTALL_PACKAGES': r.remove(perm)
+updater=java/'app/vela/update/SelfUpdater.kt'
+patch(updater, '): UpdateInfo? = withContext(Dispatchers.IO) {', '''): UpdateInfo? = withContext(Dispatchers.IO) {
+        if (context.packageName != "app.vela") return@withContext null''')
+# Preserve the SplitScreenX launcher, including the Android Auto service icon.
+shutil.copy(src/'main/res/drawable/ic_launcher_foreground.xml',res/'drawable/split_foreground.xml')
+(res/'values/split_colors.xml').write_text('<resources><color name="split_icon_bg">#FF0B1220</color></resources>')
+(res/'mipmap-anydpi-v26/split_launcher.xml').write_text((src/'main/res/mipmap-anydpi-v26/ic_launcher.xml').read_text().replace('@color/icon_bg','@color/split_icon_bg').replace('ic_launcher_foreground','split_foreground'))
+for item in a.iter():
+    if item.get(A+'icon')=='@mipmap/ic_launcher': item.set(A+'icon','@mipmap/split_launcher')
+m.write(main/'AndroidManifest.xml',encoding='utf-8',xml_declaration=True)
+patch(phone,'    BETA"','"')
+with (dst/'proguard-rules.pro').open('a') as f:
+    f.write("""
+-keep class com.splitscreenx.auto.** { *; }
+-keep class com.google.android.apps.auto.sdk.** { *; }
+-keep class app.vela.car.VelaCarAppService { *; }
+-keep class app.vela.MainActivity { *; }
+-keep class androidx.car.app.** { *; }
+-keep interface androidx.car.app.** { *; }
+""")
