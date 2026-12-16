@@ -9,6 +9,7 @@ git -C vela fetch --depth 1 https://github.com/PimpinPumpkin/Vela.git "$rev"
 git -C vela checkout -q --detach FETCH_HEAD
 test "$(git -C vela rev-parse HEAD)" = "$rev"
 python3 integration/merge.py vela
+bash integration/test.sh
 cd vela
 printf '\nappVersionName=4.0.0-dev\nappVersionCode=40\n' >> gradle.properties
 mkdir -p app/libs
