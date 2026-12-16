@@ -125,3 +125,15 @@ assert 'app.vela' not in [x.get(N) for x in r.find('queries')]
 assert len([x for x in a.iter('category') if x.get(N)=='android.intent.category.LAUNCHER'])==1
 assert 'getLaunchIntentForPackage(SplitLayout.VELA)' not in phone.read_text()
 print('Integrated service, launcher and source checks passed')
+# Guard against regressions in the generated source, including upgrades with old preferences.
+assert service.get(A+'exported')=='false' and not service.findall('intent-filter')
+assert 'intent.setClassName(app, "app.vela.car.VelaCarAppService")' in pane.read_text()
+assert 'VELA=app.vela.BuildConfig.APPLICATION_ID' in layout.read_text()
+assert 'getBoolean("embedded40",true)' in phone.read_text()
+assert 'flipped = !builtIn &&' in layout.read_text()
+assert 'third = !builtIn &&' in layout.read_text()
+assert 'split=vela ? PanelGeometry.mapPixels(axis)' in layout.read_text()
+assert 'companion=!vela &&' in layout.read_text()
+assert 'putBoolean("embedded40",!vela)' in phone.read_text()
+assert 'startActivity(new Intent().setClassName(this,"app.vela.MainActivity"))' in phone.read_text()
+print('Local binding and legacy preference guards passed')
