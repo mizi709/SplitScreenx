@@ -138,3 +138,80 @@ assert 'companion=!vela &&' in layout.read_text()
 assert 'putBoolean("embedded40",!vela)' in phone.read_text()
 assert 'startActivity(new Intent().setClassName(this,"app.vela.MainActivity"))' in phone.read_text()
 print('Local binding and legacy preference guards passed')
+# Local Binder calls can hand Vela the very same Surface instance. Vela releases it
+# in onSurfaceDestroyed, so give it a distinct handle for each renderer attachment.
+patch(pane,'    private Surface output;', '''    private Surface output;
+    private Surface localHandle;
+    private int frames;
+    private long lastFrameAt;
+
+    String checkFrame() {
+        if (closed || !shown || !resumed || attached == null || !texture.isAvailable() || !firstFrame)
+            return "no active frame";
+        android.graphics.Bitmap sample = null;
+        try {
+            sample = texture.getBitmap(32, 20);
+            if (sample == null) return "readback unavailable";
+            int[] pixels = new int[640];
+            sample.getPixels(pixels,0,32,0,0,32,20);
+            int edges = 0;
+            for(int i=1;i<pixels.length;i++) {
+                if(i%32==0) continue;
+                int x=pixels[i-1], y=pixels[i];
+                int diff=Math.abs((x&255)-(y&255))+Math.abs(((x>>8)&255)-((y>>8)&255))
+                        +Math.abs(((x>>16)&255)-((y>>16)&255));
+                if(diff>32) edges++;
+            }
+            return (edges<8 ? "flat or protected" : "detail detected") + " / frames " + frames
+                + " / last " + (SystemClock.elapsedRealtime()-lastFrameAt) + " ms";
+        } catch (RuntimeException e) { return "readback unavailable"; }
+        finally { if(sample!=null) sample.recycle(); }
+    }
+''')
+patch(pane,'            attached = Bundleable.create(new SurfaceContainer(output, w, h, dpi()));','''            Surface active = output;
+            if (SplitLayout.VELA.equals(pkg)) {
+                SurfaceTexture target=texture.getSurfaceTexture();
+                if(target==null || target.isReleased()) return;
+                localHandle = new Surface(target);
+                active = localHandle;
+            }
+            frames=0;
+            firstFrame=false;
+            main.removeCallbacks(timeout);
+            main.postDelayed(timeout, 20000);
+            attached = Bundleable.create(new SurfaceContainer(active, w, h, dpi()));''')
+patch(pane,'        attached = null;','''        attached = null;
+        firstFrame=false;
+        main.removeCallbacks(timeout);
+        if(localHandle!=null) {
+            localHandle.release();
+            localHandle=null;
+        }''')
+patch(pane,'        if (!closed && !firstFrame && attached != null) {','''        if(closed || attached==null || st!=texture.getSurfaceTexture()) return;
+        frames++;
+        lastFrameAt=SystemClock.elapsedRealtime();
+        if (!firstFrame) {''')
+patch(layout,'    public void stopVideo() {','''    public String screenReport() {
+        if(released || !resumed || !projected || !vela || stacked || !isShown())
+            return "Open SplitScreenX with built-in Vela on Android Auto.";
+        int m=mapBox.getWidth(), v=Math.round(videoBox.getWidth()*videoBox.getScaleX());
+        boolean valid=m>0 && v>m && Math.abs(v-2*m)<=1 && mapBox.getLeft()==0
+                && divider.getLeft()==m && videoBox.getLeft()==divider.getRight()
+                && videoBox.getLeft()+v==getWidth() && mapBox.getHeight()==getHeight()
+                && Math.round(videoBox.getHeight()*videoBox.getScaleY())==getHeight();
+        return "Android Auto " + getWidth()+" × "+getHeight()+" px"
+            + " / " + (valid?"1:2":"check layout") + "\\nMap "+m+" px · "
+            + (map==null?status(false):map.checkFrame()) + "\\nMedia "+v+" px · "
+            + (video==null?status(true):video.checkFrame());
+    }
+
+    public void stopVideo() {''')
+patch(phone,'        put(root,Ui.button(this,t("Session log"', '''        if(vela) put(root,Ui.button(this,t("Check car panels · parked only","Semak panel kereta · ketika parkir"),v->{
+            SplitLayout current=SplitLayout.current();
+            String result=current==null?t("No session","Tiada sesi"):current.screenReport();
+            new AlertDialog.Builder(this).setTitle("SplitScreenX · Android Auto")
+                .setMessage(result+"\\n\\n"+t("Check the actual map and playback visually. No images saved.",
+                    "Pastikan peta dan media kelihatan pada skrin kereta. Tiada imej disimpan."))
+                .setPositiveButton(android.R.string.ok,null).show();
+        }),12);
+        put(root,Ui.button(this,t("Session log"''')
