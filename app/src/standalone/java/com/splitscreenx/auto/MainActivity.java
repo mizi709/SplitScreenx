@@ -18,6 +18,7 @@ import static com.splitscreenx.auto.ui.Ui.dp;
 
 public class MainActivity extends Activity {
     private SharedPreferences prefs;
+    private boolean vela;
     private TextView status, waze, yt;
     private EditText destination;
     private Button preview, send, share;
@@ -138,12 +139,40 @@ public class MainActivity extends Activity {
         put(root,Ui.title(this,"SplitScreenX",31),3);
         status=Ui.text(this,"",15,Ui.TEXT_DIM);
         put(root,status,6);
-        LinearLayout c=card("Waze  +  YT Auto");
+        vela=prefs.getBoolean("vela33",false);
+        LinearLayout c=card(vela?"Vela  +  YT Auto":"Waze  +  YT Auto");
+        put(c,Ui.button(this,vela?t("Switch to Waze","Tukar ke Waze"):t("Try Vela · 60/40","Cuba Vela · 60/40"),v->{
+            SharedPreferences.Editor e=prefs.edit().putBoolean("vela33",!vela);
+            if(!vela) {
+                e.putBoolean("flipBefore33",prefs.getBoolean("flip",false))
+                 .putFloat("ratioBefore33",prefs.getFloat("carRatio31",1f/3f))
+                 .putBoolean("thirdBefore33",prefs.getBoolean("third",false))
+                 .putBoolean("flip",true).putBoolean("third",false).putFloat("carRatio31",.40f);
+            } else {
+                e.putBoolean("flip",prefs.getBoolean("flipBefore33",false))
+                 .putBoolean("third",prefs.getBoolean("thirdBefore33",false))
+                 .putFloat("carRatio31",prefs.getFloat("ratioBefore33",1f/3f));
+            }
+            e.apply();
+            if(SplitLayout.current()!=null) SplitLayout.current().configure();
+            recreate();
+        }),10);
         waze=Ui.text(this,"",15,Ui.TEXT);
         yt=Ui.text(this,"",15,Ui.TEXT);
         put(c,waze,12); put(c,yt,8);
         preview=Ui.accentButton(this,t("Test on phone","Uji pada telefon"),v->startActivity(new Intent(this,PreviewActivity.class)));
         put(c,preview,16);
+        if(vela) {
+            put(c,Ui.text(this,t("Install Vela separately. Open it and start guidance before testing. The map connects directly without screen sharing. To change the route, use Vela on the phone while parked.",
+                    "Pasang Vela berasingan. Buka dan mulakan navigasi sebelum ujian. Peta bersambung terus tanpa perkongsian skrin. Ubah laluan dalam Vela di telefon ketika parkir."),14,Ui.TEXT_DIM),10);
+            put(c,Ui.accentButton(this,t("Open Vela","Buka Vela"),v->{
+                try {
+                    Intent i=getPackageManager().getLaunchIntentForPackage(SplitLayout.VELA);
+                    if(i==null) i=new Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/PimpinPumpkin/Vela/releases/latest"));
+                    startActivity(i);
+                } catch(RuntimeException ex){toast(t("Open Vela manually","Buka Vela secara manual"));}
+            }),10);
+        } else {
         put(c,Ui.button(this,t("Check Waze profile","Semak profil Waze"),v->checkWaze()),10);
         put(c,Ui.text(this,t("Park first. Connect Android Auto, then start a route in Waze. Try another profile only if it is yours and unmanaged. If you see turns only, skip sharing.",
                 "Parkir dahulu. Sambung Android Auto dan mulakan laluan dalam Waze. Cuba profil lain hanya jika milik sendiri dan tidak diurus organisasi. Jika hanya senarai belokan muncul, jangan kongsi."),14,Ui.TEXT_DIM),8);
@@ -151,11 +180,13 @@ public class MainActivity extends Activity {
         if(android.os.Build.VERSION.SDK_INT>=34) put(c,share,10);
         put(c,Ui.text(this,t("Car mode needs Android single-app sharing. Select Waze only. The map follows the phone display and is view-only here.",
                 "Mod kereta memerlukan perkongsian satu app Android. Pilih Waze sahaja. Panel peta memaparkan paparan telefon tanpa kawalan sentuh."),14,Ui.TEXT_DIM),8);
+        }
         put(c,Ui.text(this,t("In Android Auto, open SplitScreenX. Start video only when parked. Tap the divider to stop video.",
                 "Buka SplitScreenX dalam Android Auto. Mulakan video ketika parkir sahaja. Ketik pembahagi untuk hentikan video."),14,Ui.WARN),10);
         put(c,Ui.button(this,t("Stop YT Auto panel","Hentikan panel YT Auto"),v->{
             if(SplitLayout.current()!=null) SplitLayout.current().stopVideo();
         }),10);
+        if(!vela) {
         c=card(t("Waze destination","Destinasi Waze"));
         destination=new EditText(this);
         destination.setSingleLine(true);
@@ -167,10 +198,13 @@ public class MainActivity extends Activity {
         put(c,send,10);
         put(c,Ui.button(this,t("Open Waze · current profile","Buka Waze · profil semasa"),v->route(false)),8);
         put(c,Ui.text(this,t("Opening Waze separately may replace the split view.","Waze berasingan boleh menggantikan paparan dua panel."),13,Ui.TEXT_DIM),8);
+        }
         c=card(t("Display and power","Paparan dan kuasa"));
+        if(!vela) {
         toggle(c,"carCard32",t("Use external Android Auto map card","Guna kad peta Android Auto"));
         put(c,Ui.text(this,t("Only if Android Auto already shows Waze beside this app. Stops sharing and hides the internal map. Android Auto controls the card and its size.",
                 "Hanya jika Android Auto sudah memaparkan Waze di sisi app ini. Perkongsian dihentikan dan panel peta dalaman disembunyikan. Android Auto mengawal kad dan saiznya."),14,Ui.TEXT_DIM),8);
+        }
         toggle(c,"eco",t("Eco · video at 75% scale","Jimat · skala video 75%"));
         toggle(c,"flip",t("Swap panel positions","Tukar sisi panel"));
         toggle(c,"third",t("Third panel · clock and thermal status","Panel ketiga · jam dan status haba"));
@@ -230,9 +264,11 @@ public class MainActivity extends Activity {
     private void refresh(){
         SplitLayout s=SplitLayout.current();
         status.setText(s==null?t("Waiting for a session","Menunggu sesi"):SplitLayout.inCar()?"Android Auto":t("Phone preview","Pratonton telefon"));
-        waze.setText(s==null?t("Waze · current profile · ","Waze · profil semasa · ")+mapReady:"Waze   ·   "+s.status(false));
+        if(vela) waze.setText("Vela   ·   "+(s==null?mapReady:s.status(false)));
+        else waze.setText(s==null?t("Waze · current profile · ","Waze · profil semasa · ")+mapReady:"Waze   ·   "+s.status(false));
         yt.setText("YT Auto   ·   "+(s==null?videoReady:s.status(true)));
         preview.setVisibility(s==null?View.VISIBLE:View.GONE);
+        if(vela) return;
         send.setVisibility(SplitLayout.inCar()?View.GONE:View.VISIBLE);
         share.setEnabled(MapShare.running() || !prefs.getBoolean("carCard32",false));
         share.setText(MapShare.running()?t("Stop sharing","Henti perkongsian"):t("Share Waze to car","Kongsi Waze ke kereta"));
@@ -241,7 +277,7 @@ public class MainActivity extends Activity {
     }
     @Override protected void onResume(){
         super.onResume();
-        mapReady=check(SplitLayout.MAP);videoReady=check(SplitLayout.VIDEO);
+        mapReady=check(vela?SplitLayout.VELA:SplitLayout.MAP);videoReady=check(SplitLayout.VIDEO);
         SplitLayout.listener=update;refresh();
     }
     @Override protected void onPause(){

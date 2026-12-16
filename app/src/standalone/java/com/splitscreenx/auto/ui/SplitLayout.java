@@ -11,13 +11,15 @@ import static com.splitscreenx.auto.ui.Ui.dp;
 
 /** Two independent app services. Optional third panel only shows time and device status. */
 public final class SplitLayout extends FrameLayout implements DividerView.Callback {
+    public static final String VELA="app.vela";
+    private boolean vela;
     public static final String MAP = "com.waze", VIDEO = "dev.begati.youtubeauto";
     private static SplitLayout car, preview;
     public static Runnable listener;
     public static void changed() { if (listener != null) listener.run(); }
     public static SplitLayout current() { return car != null ? car : preview; }
     public static boolean inCar() { return car != null; }
-    public static boolean carReady() { return car != null && car.resumed && !car.released && !car.companion; }
+    public static boolean carReady() { return car != null && car.resumed && !car.released && !car.companion && !car.vela; }
     private MapWindow mirror;
     private final boolean projected;
     private final SharedPreferences prefs;
@@ -90,8 +92,26 @@ public final class SplitLayout extends FrameLayout implements DividerView.Callba
         third = prefs.getBoolean("third", false);
         eco = prefs.getBoolean("eco", false);
         ratio = RenderPolicy.clamp(prefs.getFloat("carRatio31", 1f/3f));
+        boolean next=prefs.getBoolean("vela33",false);
+        if (next!=vela) {
+            if(projected) MapShare.end();
+            if(map!=null) map.close();
+            map=null;
+            mapError=null;
+            mapBox.removeAllViews();
+            removeCallbacks(splitHint);
+            vela=next;
+            companion=false;
+            mapBox.setVisibility(VISIBLE);
+            divider.setVisibility(VISIBLE);
+            stop.setVisibility(GONE);
+            if(resumed && !released) {
+                if(projected && !vela) promptShare();
+                else open(false);
+            }
+        }
         if (projected) {
-            companion=prefs.getBoolean("carCard32",false);
+            companion=!vela && prefs.getBoolean("carCard32",false);
             if (companion) {
                 MapShare.end();
                 guide.setVisibility(INVISIBLE);
@@ -121,7 +141,7 @@ public final class SplitLayout extends FrameLayout implements DividerView.Callba
     public void setHostFrameRate(int fps) { frameRate = fps; temperature(level); }
     public String status(boolean media) {
         if (!media && projected && companion) return "internal map off · check dashboard";
-        if (!media && projected) return mirror == null ? "share from phone" : "screen sharing";
+        if (!media && projected && !vela) return mirror == null ? "share from phone" : "screen sharing";
         if (media && policy.stopped()) return "thermal pause";
         CarSurfacePane pane = media ? video : map;
         String error = media ? videoError : mapError;
@@ -164,7 +184,7 @@ public final class SplitLayout extends FrameLayout implements DividerView.Callba
         if (projected || released) return;
         multi = enabled;
         if (multi) removeCallbacks(splitHint);
-        boolean next = multi && "handshake security rejected".equals(mapError);
+        boolean next = !vela && multi && "handshake security rejected".equals(mapError);
         if (next == companion) return;
         companion = next;
         mapBox.setVisibility(next ? GONE : VISIBLE);
@@ -218,10 +238,11 @@ public final class SplitLayout extends FrameLayout implements DividerView.Callba
     void sourceSize(int w,int h) { if(mirror!=null) mirror.source(w,h); }
     void sourceVisible(boolean visible) { if(mirror!=null) mirror.visibility(visible); }
     void shareEnded() {
+        if (vela && mirror==null) return;
         if (mirror!=null) mirror.close();
         mirror=null;
         mapBox.removeAllViews();
-        if (!released && resumed) promptShare();
+        if (!released && resumed && !vela) promptShare();
         changed();
     }
 
@@ -231,13 +252,13 @@ public final class SplitLayout extends FrameLayout implements DividerView.Callba
         FrameLayout box = media ? videoBox : mapBox;
         box.removeAllViews();
         if (media) videoError = null; else mapError = null;
-        CarSurfacePane pane = new CarSurfacePane(getContext(),media ? VIDEO : MAP, reason -> {
+        CarSurfacePane pane = new CarSurfacePane(getContext(),media ? VIDEO : (vela ? VELA : MAP), reason -> {
             if (released) return;
             if (media) { video = null; videoError = reason; }
             else { map = null; mapError = reason; }
             if (media) stop.setVisibility(GONE);
-            if (!media && reason.startsWith("handshake security rejected")) rejectedMap(box);
-            else message(box,media ? "YT Auto" : "Waze",reason,lang(getContext(),"Retry","Cuba lagi"), v -> open(media));
+            if (!media && !vela && reason.startsWith("handshake security rejected")) rejectedMap(box);
+            else message(box,media ? "YT Auto" : (vela ? "Vela" : "Waze"),reason,lang(getContext(),"Retry","Cuba lagi"), v -> open(media));
             changed();
         });
         if (media) {
@@ -270,7 +291,7 @@ public final class SplitLayout extends FrameLayout implements DividerView.Callba
             power.addThermalStatusListener(thermal);
             listening = true;
         } catch (RuntimeException e) { L.w("Thermal status unavailable"); }
-        if (projected) promptShare();
+        if (projected && !vela) promptShare();
         else if (map != null) map.setShown(true);
         else if (mapError == null) open(false);
         offerVideo();
