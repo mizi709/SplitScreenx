@@ -35,6 +35,7 @@ block(app,'    @Override public void onCreate()', '        L.i(','''    public s
 ''')
 layout=out/'ui/SplitLayout.java'
 phone=out/'MainActivity.java'
+patch(phone,'package com.splitscreenx.auto;', 'package com.splitscreenx.auto;\nimport app.vela.R;')
 pane=out/'ui/CarSurfacePane.java'
 patch(layout,'VELA="app.vela"','VELA=app.vela.BuildConfig.APPLICATION_ID')
 for p in (layout,phone):
