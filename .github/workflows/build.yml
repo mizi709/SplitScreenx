@@ -21,3 +21,18 @@ jobs:
       - run: bash integration/prepare.sh
       - working-directory: vela
         run: bash gradlew --no-daemon :app:compileDebugJavaWithJavac :app:processDebugResources
+      - name: Check actual application and launcher
+        run: bash integration/test.sh --merged
+      - name: Check duplicate classes, Vela navigation and Android Auto logic
+        working-directory: vela
+        run: |
+          bash gradlew --no-daemon :app:checkDebugDuplicateClasses \
+            :app:testDebugUnitTest --tests 'app.vela.car.*' \
+            :core:testDebugUnitTest --tests 'app.vela.core.nav.*'
+      - name: Verify DEX, assets and libraries without packaging
+        working-directory: vela
+        run: |
+          bash gradlew --no-daemon :app:mergeProjectDexDebug :app:mergeExtDexDebug \
+            :app:mergeLibDexDebug :app:mergeDebugNativeLibs \
+            :app:mergeDebugJavaResource :app:mergeDebugAssets
+          test -z "$(find app/build/outputs -name '*.apk' -print -quit 2>/dev/null)"
