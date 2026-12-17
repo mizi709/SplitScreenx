@@ -42,3 +42,30 @@ From the repository root run `bash integration/test.sh --merged` after processin
 ### Parked device check
 
 With a running car projection and playback, use **Check car panels** in the phone UI. It reads the actual panel bounds including media scaling, frame counts, age and a temporary downsampled texture. It does not save the image. A flat or protected frame is inconclusive. Recheck after pause and reconnect. Confirm the moving map and content visually because frame detail alone can also come from a loading screen. YT Auto is external and requires a compatible media service.
+
+## 17 December 2026 · Android 13 emulator
+
+Signed RC1 uses package `com.splitscreenx.auto.rc`, version code 40, a dedicated test key and a separate data directory from v3.3. The original test key is unavailable for subsequent releases. Install builds signed by a different key under a different package or remove the test build first, which clears its data.
+
+APK SHA-256 `6ede115cfb042c884a3b4997778caaafde472970516bc5ac3038fdddbd44ce35`. Signature and alignment checks passed. Clean installation and launcher startup succeeded. Installed YT Auto 1.11 separately. No standalone Vela package was installed. Software emulation produced system and System UI ANRs. Error dialogs were suppressed for further testing. Do not use these runs to estimate performance.
+
+In phone preview at 960 × 540, the internal navigation service negotiated API 8 and received simulated GPS near Kangar. Both sides received 312 and 624 px respectively with a 24 px divider. When the Android navigation bar appeared the height changed from 540 to 492 px. Vela logged a surface lock warning at resize and delivered a new frame. The local Kangar PMTiles test fixture was loaded separately on the emulator and is excluded from the APK. DNS failed for remote fonts. The GPS marker appeared, but road geometry was missing in early captures.
+
+YT Auto negotiated API 7. The initial creation timed out. The next attempt delivered a first frame, followed by a 20 s surface timeout after resize. The captured media frame was black. A first-frame callback alone does not demonstrate video playback. Retry at 624 × 492 delivered the YT Auto offline screen. Chromium reported a renderer crash in the external media process and SplitScreenX showed disconnected. Roads were still missing. No successful guidance or playback. Recheck on a connected phone and physical head unit before release.
+
+### Build an equivalent test variant
+
+In the prepared vela directory create `rc.gradle` with the following content. Use your own test keystore and set VELA_KEYSTORE_PATH, VELA_KEYSTORE_PASSWORD and VELA_KEY_ALIAS privately. This workaround disables shrinking due to build memory limits. Release lint was skipped. Rerun lint before distribution.
+
+```groovy
+beforeProject { p ->
+    p.pluginManager.withPlugin("com.android.application") {
+        p.androidComponents.finalizeDsl { android ->
+            android.buildTypes.getByName('release').shrinkResources = false
+            android.buildTypes.getByName('release').minifyEnabled = false
+        }
+    }
+}
+```
+
+    bash gradlew --no-daemon --max-workers=2 -I rc.gradle -PappId=com.splitscreenx.auto.rc -PappVersionName=4.0.0-rc1 -PappVersionCode=40 :app:assembleRelease -x lintVitalRelease
