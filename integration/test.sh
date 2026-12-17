@@ -48,6 +48,28 @@ class LayoutHarness {
        throw new AssertionError(w+" x "+h);
       count++;
      }
+  int transitions=0;
+  for(int initial:new int[]{492,540}) for(boolean ecoMode:new boolean[]{true,false}){
+    var t=new LayoutHarness(); t.density=1; t.eco=ecoMode;
+    int mw=0,mh=0,vw=0,vh=0;
+    for(int i=0;i<=100;i++){
+      int height=(i%2==0)?initial:1032-initial;
+      t.onMeasure(960,height);t.onLayout(true,0,0,960,height);
+      View m=t.mapBox,v=t.videoBox;
+      if(i==0){mw=m.w;mh=m.h;vw=v.w;vh=v.h;}
+      else {
+        if(m.w!=mw || m.h!=mh || v.w!=vw || v.h!=vh)throw new AssertionError("producer resized");
+        transitions++;
+      }
+      if(Math.round(v.sy*v.h)!=height || Math.round(m.sy*m.h)!=height ||
+          m.w!=312 || Math.round(v.sx*v.w)!=624 || v.x!=336)throw new AssertionError("viewport");
+    }
+    t.onMeasure(960,360);
+    if(t.mapBox.h!=360)throw new AssertionError("major resize ignored");
+    t.onMeasure(540,960);
+    if(!t.stacked || t.mapBox.w!=540)throw new AssertionError("rotation ignored");
+  }
+  System.out.println(transitions+" navigation-bar transitions without producer resize");
   System.out.println(count+" onMeasure/onLayout checks passed with simulated Views");
  }
 }
