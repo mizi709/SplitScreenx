@@ -1,0 +1,72 @@
+name: RC2 ARM64 device test
+on:
+  push:
+    branches: [splitx-4.0-integrated]
+    paths: ['.github/workflows/rc2-arm64.yml']
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: bash integration/prepare.sh
+      - working-directory: vela
+        run: |
+          cat > rc.gradle <<'EOF'
+          beforeProject { p ->
+            p.pluginManager.withPlugin("com.android.application") {
+              p.androidComponents.finalizeDsl { android ->
+                def release = android.buildTypes.getByName("release")
+                release.shrinkResources = false
+                release.minifyEnabled = false
+                release.signingConfig = null
+              }
+            }
+          }
+          EOF
+          bash gradlew --no-daemon --max-workers=2 -I rc.gradle -PappId=com.splitscreenx.auto.rc -PappVersionName=4.0.0-rc2 -PappVersionCode=41 -PcompactArm64 :app:assembleRelease -x lintVitalRelease
+          cat > transfer.crt <<'CERT'
+          -----BEGIN CERTIFICATE-----
+          MIIEKTCCApGgAwIBAgIUco2XMBZ8bsnKI70Ezoxz/mMDS4swDQYJKoZIhvcNAQEL
+          BQAwJDEiMCAGA1UEAwwZU3BsaXRTY3JlZW5YIFJDMiBhcnRpZmFjdDAeFw0yNjEy
+          MTcxNzI4NTZaFw0yNjEyMTkxNzI4NTZaMCQxIjAgBgNVBAMMGVNwbGl0U2NyZWVu
+          WCBSQzIgYXJ0aWZhY3QwggGiMA0GCSqGSIb3DQEBAQUAA4IBjwAwggGKAoIBgQDm
+          UA3JPfREgb8XkPwn7Bv3tg+C2uYCZlUgdHWlxE/N/gjIForhI4bXJyTsBOlI0E1T
+          ZuP5EFxLbBqJMsojpe4ZRZ22HWXy3f/7CkUtxZ/7ubak/V6q6JkYx7eAKDpqz9zn
+          1O8vMA5pw4b/nrq6TdK6k6DyPL60CRwx8i13H6Vur6S4nQ/vvakAok4chfZDDowW
+          srHB4pYTbtoQXRmcxhupkvbzkJjYF0NwXHJY0hwoDx8rsQJq1qbC8u4PfQXFfEJt
+          bJbfs62TApF5N3QJ2oOx/hkSnkhQeNAomL5t7i32665YjOfYqKeCCn1Dn4IAjYXC
+          b9dB9nZXuCf76hy3nOxXuGa19OiTaKGSeo2BWuWszxUBu4J0Hkb8qJ/M0jQnDT1C
+          gqqwo3wrScTn+WFOI69Yjk+lHWU+VftQRFSjJA/s/gEQ8pDx5WW03kDNsl/6GNnd
+          oZBOukLPyEyjAJEO/pBNTL9EDAfOMykGcGD1+benLS4QI1MEZrwYTnAEtoHm1V8C
+          AwEAAaNTMFEwHQYDVR0OBBYEFFRFyDhONHYEXk0SbBnUMzlLVOVAMB8GA1UdIwQY
+          MBaAFFRFyDhONHYEXk0SbBnUMzlLVOVAMA8GA1UdEwEB/wQFMAMBAf8wDQYJKoZI
+          hvcNAQELBQADggGBAI9pViQcag7VUjPJBXYG4MeAji7lnHeZmJLIgPcgR6u97dCU
+          Ka/qKbsTU5LxREe/2Zt9Hvc75ZBStTPsQZokcQ/lP+MGEjcEd4D6knww6raEc7VB
+          kEcQy4yvGPkJpiL/rAXGr5/JrV+ISYBeaMRnb9jI1F0OIjBKjY4IrnQeQwPkrIU9
+          ryV7MUumdw0bLvJ/cPCoYHsbMmYeE4sNyv56S99Asejkro4bMjsBSwq37bEuAgkb
+          +jSPh8PRHhxzvhtAt3BvuQl9RZ9zsR4/qBTxfXe3NfYWVfnt2s/8JVs8DzCNJKlG
+          Ec0QQc1huNgAdZQy2IRrOAbixM+3GmZ8kjGBO8WFbU3wLM43uipxXZJOdatECtJ3
+          hpr6FpV+6Atuicvh02g4hjQbfAmpIS5FC8s/gJ1k3+6AXq+PGnKv9IbJ99vOeCsW
+          IZkACPle1JWplV2RXYWe7OSdjoqybZ+eUbg08F3PogEZGyUYlRYIY6ZoEV8eniO3
+          1qeutcIu+mdhUjOaQQ==
+          -----END CERTIFICATE-----
+          CERT
+          set -- app/build/outputs/apk/release/*.apk
+          test "$#" = 1
+          sha256sum "$1"
+          openssl cms -encrypt -binary -aes-256-cbc -in "$1" -outform DER -out ../rc2.der transfer.crt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rc2-arm64-sealed
+          path: rc2.der
+          retention-days: 1
+          compression-level: 0
