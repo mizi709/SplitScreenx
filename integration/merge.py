@@ -238,3 +238,71 @@ with (dst/'proguard-rules.pro').open('a') as f:
 -keep class androidx.car.app.** { *; }
 -keep interface androidx.car.app.** { *; }
 """)
+
+# A change of display metrics makes YT Auto v1.11 destroy its WebView.
+# Let Android scale the existing children for transient system-bar insets.
+patch(layout,'    private int bar, split;', '''    private int bar, split;
+    private int renderWidth, renderHeight;
+    private int stableHeight(int w, int h) {
+        if (!vela || stacked || companion || w < 2 || h < 2) {
+            renderWidth=renderHeight=0;
+            return h;
+        }
+        if (renderWidth!=w || Math.abs(renderHeight-h)>Math.min(dp(getContext(),64),renderHeight/8)) {
+            renderWidth=w;
+            renderHeight=h;
+        }
+        return renderHeight;
+    }''')
+patch(layout,'        size(mapBox,stacked?w:split,stacked?split:h);','''        int renderH=stableHeight(w,h);
+        mapBox.setPivotY(0);
+        mapBox.setScaleY(renderH>0 ? (float)h/renderH : 1f);
+        size(mapBox,stacked?w:split,stacked?split:renderH);''')
+patch(layout,'Math.round(vh*factor)', 'Math.round((renderH==h ? vh : renderH)*factor)')
+patch(layout,'mapBox.getHeight()==getHeight()', 'Math.round(mapBox.getHeight()*mapBox.getScaleY())==getHeight()')
+# Give each successful handshake its own creation window. Don't extend it on invalidation.
+patch(pane,'        phase = "create";','''        phase = "create";
+        main.removeCallbacks(timeout);
+        if (shown) main.postDelayed(timeout, SplitLayout.VIDEO.equals(pkg) ? 45000 : 20000);''')
+patch(pane,'                detachSurface();\n                renderer = cb;', '''                if (renderer != null && cb != null && renderer.asBinder() == cb.asBinder()) {
+                    attachSurface();
+                    return;
+                }
+                detachSurface();
+                renderer = cb;''')
+patch(pane,'            frames=0;', '''            attachedWidth=w;
+            attachedHeight=h;
+            frames=0;''')
+patch(pane,'    private int frames;', '    private int frames, attachedWidth, attachedHeight;')
+patch(pane,'        main.removeCallbacks(resize);\n        detachSurface();\n        firstFrame = false;', '''        if (closed || st != texture.getSurfaceTexture()) return;
+        if (attached != null && w == attachedWidth && h == attachedHeight) return;
+        main.removeCallbacks(resize);
+        detachSurface();
+        firstFrame = false;''')
+# A file-backed car style must not reach out for missing font ranges. Keep
+# road geometry and fills even when the optional glyph pack is absent.
+offline=java/'app/vela/offline/OfflineStyleJson.kt'
+patch(offline,'            if (s.isEmpty() || s == BASEMAP_SRC) kept.put(l)', '''            if (glyphs == null && l.optString("type") == "symbol" &&
+                l.optJSONObject("layout")?.has("text-field") == true) {
+                val layout = l.getJSONObject("layout")
+                if (!layout.has("icon-image")) continue
+                layout.remove("text-field")
+                layout.remove("text-font")
+            }
+            if (s.isEmpty() || s == BASEMAP_SRC) kept.put(l)''')
+patch(offline,'            for (i in 0 until kept.length()) kept.getJSONObject(i).optJSONObject("layout")?.remove("text-field")','            root.remove("glyphs")')
+renderer=java/'app/vela/car/CarMapRenderer.kt'
+patch(renderer,'    @Volatile private var fromFiles = false','''    @Volatile private var fromFiles = false
+    internal fun allowShieldText(): Boolean =
+        !fromFiles || app.vela.offline.GlyphPackStore.installed(carContext)''')
+live=java/'app/vela/car/CarLiveMap.kt'
+patch(live,'PropertyFactory.textField(Expression.get("text")),','if (r.allowShieldText()) PropertyFactory.textField(Expression.get("text")) else PropertyFactory.textField(""),')
+# Keep debug emulator builds available. Release jobs opt in with -PcompactArm64.
+patch(build,'    defaultConfig {','''    defaultConfig {
+        if (project.hasProperty("compactArm64")) ndk.abiFilters.add("arm64-v8a")''')
+patch(build,'        jniLibs {','''        jniLibs {
+            if (project.hasProperty("compactArm64")) useLegacyPackaging = true''')
+
+offlineTest=dst/'src/test/java/app/vela/offline/OfflineStyleJsonTest.kt'
+patch(offlineTest,'        assertFalse(o.has("sprite"))','''        assertFalse(o.has("glyphs"))
+        assertFalse(o.has("sprite"))''')
