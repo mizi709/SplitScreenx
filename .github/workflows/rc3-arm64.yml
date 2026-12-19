@@ -1,0 +1,102 @@
+name: RC3 ARM64 device test
+on:
+  push:
+    branches: [splitx-4.0-integrated]
+    paths: ['.github/workflows/rc3-arm64.yml']
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: bash integration/prepare.sh
+      - run: bash integration/test.sh
+      - working-directory: vela
+        run: |
+          cat > rc.gradle <<'EOF'
+          beforeProject { p ->
+            p.pluginManager.withPlugin("com.android.application") {
+              p.androidComponents.finalizeDsl { android ->
+                def release = android.buildTypes.getByName("release")
+                release.shrinkResources = false
+                release.minifyEnabled = false
+                release.signingConfig = null
+              }
+            }
+          }
+          EOF
+          bash gradlew --no-daemon --max-workers=2 -I rc.gradle -PappId=com.splitscreenx.auto.rc -PappVersionName=4.0.0-rc3 -PappVersionCode=42 -PcompactArm64 :app:assembleRelease -x lintVitalRelease
+          cat > transfer.crt <<'CERT'
+          -----BEGIN CERTIFICATE-----
+          MIIEKTCCApGgAwIBAgIUCQ0rPV6WF0AZVRv/9eX1dhroPZ8wDQYJKoZIhvcNAQEL
+          BQAwJDEiMCAGA1UEAwwZU3BsaXRTY3JlZW5YIFJDMyBhcnRpZmFjdDAeFw0yNjEy
+          MTkxNDU2MTlaFw0yNjEyMjIxNDU2MTlaMCQxIjAgBgNVBAMMGVNwbGl0U2NyZWVu
+          WCBSQzMgYXJ0aWZhY3QwggGiMA0GCSqGSIb3DQEBAQUAA4IBjwAwggGKAoIBgQC+
+          V/R0Vu9PKlvxQUHto+do5d2Kb8UIofN97Ij10Dh6FY7VmbdaayyYOA55LETb+E0K
+          8cUXdy6uR2x8BZ6EWB34QSocEmqJ5FAoocsstniO8YIiTlBDrI6OE018aRLoSRUP
+          VDnwNWAUv7giE31U5uqaQDmncZQXPV0/t9FD4DEhAClDZmfV3XvPl5bF5JiicdzN
+          df29H9Dx/Tqjqr6UjAdNAVzgkXNar7ZK1bgWbUXmCgnRc2PZYjSOvnLQaCx1boqK
+          H5IVg2TjrG1PJgf1ZiPKnQY8s65UwEe97q0pxoY49g7KbmX5YtEl9PsK/MadUAqq
+          OIOUCM41T8NdozIZjZjI4Nh+9lWvfjI1JM2K+L7NblTFxjMIkr654BB0Ifz+OpU6
+          vegAl4h/KkmxRZQU/4xCbG2PFrpG0X5xdMPhXflZY8nfwJW8txorwNSCspRpLRGH
+          3M3HTb3Fu7YUaHtqJhh5sN429MwDqKq3sNV9+IJNyxhUm8QylY2SIepV504MsuUC
+          AwEAAaNTMFEwHQYDVR0OBBYEFLqpXr0r5moXQ7RAPNUhv/pO7grdMB8GA1UdIwQY
+          MBaAFLqpXr0r5moXQ7RAPNUhv/pO7grdMA8GA1UdEwEB/wQFMAMBAf8wDQYJKoZI
+          hvcNAQELBQADggGBAJFg3zXep6VqobW3o48QlauMPMoWqMXk74yqQPa7eEIch4Kc
+          H0UUMGXIcV5lWF951JgALuan+pSRAqQ+RLZ1Z8hDRmxZgOKQOp6owCx5dOFJ0Kz2
+          l55vpAeXUyVHVXug26A8vqYEikFKsfWcdBfoEV95xdR/gj4l5xbbNbV+1VcxQ8ru
+          JT4X44dI7OOxfp3mPq6dadKAf46P63pOIg36y7EUACI7F6C+DyQ/OEbogIWEB2xc
+          fMf9TdPIxWhoc+2DBZD+RaarpN/FtKkI8tHeuPVehJGwCXRCaJHqtrOuvRVkRfXE
+          gxqVTm9ecSwKjklokoHkY/8/HuFYFka03zxTptNPQ36wm1f3BbjS/PHDPopQ6Z5U
+          bfTT+EdXkC4ulfy1tQaxbg4c5rStl0m1lvqvZ8qCEdduQUfpy5/pnjwuqKXaNZRk
+          NWhCGigIWIl2wAjytnHwft6/Avf4VPFpsTYv5cC8JZXqOwCT24il7XVfX8khVt4z
+          YNzCcB0Rl+f9ftmQDw==
+          -----END CERTIFICATE-----
+          CERT
+          set -- app/build/outputs/apk/release/*.apk
+          test "$#" = 1
+          python3 - "$1" <<'PY'
+          import sys, zipfile
+          with zipfile.ZipFile(sys.argv[1]) as src, zipfile.ZipFile("compact.apk","w") as dst:
+              assert {n.split('/')[1] for n in src.namelist() if n.startswith("lib/") and n.endswith(".so")} == {"arm64-v8a"}
+              for entry in src.infolist():
+                  data=src.read(entry)
+                  entry.extra=b""
+                  if entry.filename.endswith((".dex", ".so")):
+                      entry.compress_type=zipfile.ZIP_DEFLATED
+                  dst.writestr(entry,data,compresslevel=9)
+          PY
+          bt="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | grep -E '^[0-9]+[.][0-9]+[.][0-9]+ -outform DER -out ../rc3.der transfer.crt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rc3-arm64-sealed
+          path: rc3.der
+          retention-days: 1
+          compression-level: 0
+ | sort -V | tail -1)"
+          "$bt/zipalign" -P 16 -f 4 compact.apk aligned.apk
+          export RC_PASS="$(openssl rand -hex 32)"
+          keytool -genkeypair -alias rc3 -keystore "$RUNNER_TEMP/test.p12" -storetype PKCS12 -storepass:env RC_PASS -keyalg RSA -keysize 3072 -validity 10000 -dname "CN=SplitScreenX RC3 Test"
+          "$bt/apksigner" sign --ks "$RUNNER_TEMP/test.p12" --ks-pass env:RC_PASS --out rc3.apk aligned.apk
+          rm "$RUNNER_TEMP/test.p12"
+          "$bt/apksigner" verify --verbose --print-certs rc3.apk
+          "$bt/zipalign" -c -P 16 4 rc3.apk
+          "$bt/aapt" dump badging rc3.apk > info.txt
+          grep -E '^(package:|native-code:|sdkVersion:)' info.txt
+          grep -F "name='com.splitscreenx.auto.rc' versionCode='42' versionName='4.0.0-rc3'" info.txt
+          sha256sum rc3.apk
+          openssl cms -encrypt -binary -aes-256-cbc -in rc3.apk -outform DER -out ../rc3.der transfer.crt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rc3-arm64-sealed
+          path: rc3.der
+          retention-days: 1
+          compression-level: 0

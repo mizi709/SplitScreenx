@@ -182,7 +182,7 @@ patch(pane,'            attached = Bundleable.create(new SurfaceContainer(output
             attached = Bundleable.create(new SurfaceContainer(active, w, h, dpi()));''')
 patch(pane,'        attached = null;','''        attached = null;
         firstFrame=false;
-        main.removeCallbacks(timeout);
+        ensureTimeout();
         if(localHandle!=null) {
             localHandle.release();
             localHandle=null;
@@ -261,9 +261,33 @@ patch(layout,'        size(mapBox,stacked?w:split,stacked?split:h);','''        
 patch(layout,'Math.round(vh*factor)', 'Math.round((renderH==h ? vh : renderH)*factor)')
 patch(layout,'mapBox.getHeight()==getHeight()', 'Math.round(mapBox.getHeight()*mapBox.getScaleY())==getHeight()')
 # Give each successful handshake its own creation window. Don't extend it on invalidation.
-patch(pane,'        phase = "create";','''        phase = "create";
+# Keep the active deadline across resize and renderer churn. Only lifecycle
+# transitions, resume after a pause and a new producer need fresh budgets.
+patch(pane,'    private void sync() {', '''    private void ensureTimeout() {
+        if (!closed && shown && bound && !firstFrame && !main.hasCallbacks(timeout)) {
+            boolean videoCreate = "create".equals(phase) && SplitLayout.VIDEO.equals(pkg);
+            main.postDelayed(timeout, videoCreate ? 45000 : 20000);
+        }
+    }
+
+    private void resetTimeout() {
         main.removeCallbacks(timeout);
-        if (shown) main.postDelayed(timeout, SplitLayout.VIDEO.equals(pkg) ? 45000 : 20000);''')
+        ensureTimeout();
+    }
+
+    private void sync() {''')
+patch(pane,'''        if (!firstFrame && bound) {
+            main.removeCallbacks(timeout);
+            main.postDelayed(timeout, 20000);
+        }''', '        ensureTimeout();')
+patch(pane,'''        main.removeCallbacks(timeout);
+        if (shown && !closed) main.postDelayed(timeout, 20000);''', '        ensureTimeout();')
+patch(pane,'            phase = "start";', '''            phase = "start";
+            resetTimeout();''')
+patch(pane,'                phase = "surface";', '''                phase = "surface";
+                resetTimeout();''')
+patch(pane,'        phase = "create";','''        phase = "create";
+        resetTimeout();''')
 patch(pane,'                detachSurface();\n                renderer = cb;', '''                if (renderer != null && cb != null && renderer.asBinder() == cb.asBinder()) {
                     attachSurface();
                     return;

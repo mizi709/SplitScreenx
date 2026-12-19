@@ -77,6 +77,7 @@ class LayoutHarness {
 PYTHON
 java -m jdk.compiler/com.sun.tools.javac.Main -cp "$d" -d "$d" "$d/LayoutHarness.java" vela/app/src/main/java/com/splitscreenx/auto/ui/RenderPolicy.java
 java -cp "$d" com.splitscreenx.auto.ui.LayoutHarness
+python3 integration/test_timeout.py
 else
     echo "Prepared Vela tree missing; only panel arithmetic was tested"
 fi
