@@ -74,14 +74,7 @@ jobs:
                       entry.compress_type=zipfile.ZIP_DEFLATED
                   dst.writestr(entry,data,compresslevel=9)
           PY
-          bt="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | grep -E '^[0-9]+[.][0-9]+[.][0-9]+ -outform DER -out ../rc3.der transfer.crt
-      - uses: actions/upload-artifact@v4
-        with:
-          name: rc3-arm64-sealed
-          path: rc3.der
-          retention-days: 1
-          compression-level: 0
- | sort -V | tail -1)"
+          bt="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | grep -E '^[0-9]+[.][0-9]+[.][0-9]+$' | sort -V | tail -1)"
           "$bt/zipalign" -P 16 -f 4 compact.apk aligned.apk
           export RC_PASS="$(openssl rand -hex 32)"
           keytool -genkeypair -alias rc3 -keystore "$RUNNER_TEMP/test.p12" -storetype PKCS12 -storepass:env RC_PASS -keyalg RSA -keysize 3072 -validity 10000 -dname "CN=SplitScreenX RC3 Test"
