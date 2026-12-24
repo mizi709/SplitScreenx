@@ -165,6 +165,7 @@ public class MainActivity extends Activity {
         preview=Ui.accentButton(this,t("Test on phone","Uji pada telefon"),v->startActivity(new Intent(this,PreviewActivity.class)));
         put(c,preview,16);
         if(vela) {
+            // BEGIN_EXTERNAL_VELA_TEMPLATE (v3.3 only). integration/merge.py replaces this block with built-in Vela.
             put(c,Ui.text(this,t("Install Vela separately. Open it and start guidance before testing. The map connects directly without screen sharing. To change the route, use Vela on the phone while parked.",
                     "Pasang Vela berasingan. Buka dan mulakan navigasi sebelum ujian. Peta bersambung terus tanpa perkongsian skrin. Ubah laluan dalam Vela di telefon ketika parkir."),14,Ui.TEXT_DIM),10);
             put(c,Ui.accentButton(this,t("Open Vela","Buka Vela"),v->{

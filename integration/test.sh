@@ -1,5 +1,7 @@
 #!/bin/bash
 set -eu
+python3 -B integration/test_standalone.py
+python3 integration/check_standalone.py "$@"
 d=$(mktemp -d)
 trap 'rm -rf "$d"' EXIT
 ui=app/src/standalone/java/com/splitscreenx/auto/ui
@@ -81,7 +83,7 @@ java -m jdk.compiler/com.sun.tools.javac.Main -cp "$d" -d "$d" "$d/LayoutHarness
 java -cp "$d" com.splitscreenx.auto.ui.LayoutHarness
 python3 integration/test_timeout.py
 else
-    echo "Prepared Vela tree missing; only panel arithmetic was tested"
+    echo "Prepared Vela tree missing; only source, policy and geometry checks ran"
 fi
 
 # Optionally verify the final manifest after AGP has resolved namespace and placeholders.

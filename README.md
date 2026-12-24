@@ -32,14 +32,19 @@ RC4 menggunakan sijil ujian sementara. Semak sijil sebelum memasang kemas kini. 
 - Waze kekal pilihan eksperimen. Handshake pernah ditolak. Utamakan Vela jika peta gagal muncul.
 - [Integration checks](https://github.com/mizi709/SplitScreenx/actions/runs/51586733919) dan [build ARM64](https://github.com/mizi709/SplitScreenx/actions/runs/51586734085) lulus untuk RC4. Ujian simulasi tidak mengesahkan paparan launcher, streaming sebenar atau kestabilan pada Civic.
 
+## Panduan untuk Claude dan Codex
+
+Rujuk [panduan integrasi](integration/README.md) untuk urutan build penuh dan [SKILL.md](.claude/skills/android-auto-split/SKILL.md) untuk diagnosis. Kod lama dalam `app/src/main/java/` dikecualikan daripada RC4. Fail manifest dan sebahagian resource di bawah `app/src/main/` masih digunakan. Jangan aktifkan semula shell bridge atau jadikan Shizuku sebagai pilihan fallback.
+
 ## Bina dan uji versi 4
 
 Gunakan Linux, JDK 17, Android SDK platform 37.0, Build Tools 36.0.0, Python 3, Git, curl dan unzip. Mulakan dalam checkout bersih tanpa direktori `vela/`.
 
 ```bash
+set -e
 bash integration/test.sh
 bash integration/prepare.sh
-bash integration/test.sh
+for pass in 1 2; do bash integration/test.sh; done
 (cd vela && bash gradlew --no-daemon :app:compileDebugJavaWithJavac :app:processDebugResources)
 bash integration/test.sh --merged
 ```
@@ -48,4 +53,4 @@ Ujian pertama meliputi logik Java. Selepas `prepare.sh`, ujian turut menggunakan
 
 Rujuk [workflow RC4](.github/workflows/rc4-arm64.yml) untuk parameter Compact ARM64, compression, zipalign dan signing. Workflow ini khusus untuk ujian RC4. Sijil pemindahan lama dan signing key sementara tidak boleh digunakan sebagai strategi kemas kini. Semak lint, lesen Vela dan hak pengedaran projection AAR sebelum release awam.
 
-[README legasi](https://github.com/mizi709/SplitScreenx/blob/72cc51e1e8490e4fb386341551c82572c06e022a/README.md) merekodkan eksperimen Shizuku terdahulu. Arahan pemasangan dan build di situ tidak terpakai kepada versi 4.
+Jalankan `python3 integration/check_standalone.py --apk path/to/signed.apk` pada APK akhir. Semakan ini mencari penanda komponen legasi dalam manifest dan DEX. Sahkan juga tandatangan, alignment dan prestasi peranti secara berasingan.

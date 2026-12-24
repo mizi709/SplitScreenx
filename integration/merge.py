@@ -59,7 +59,7 @@ patch(phone,'Try Vela · 60/40','Built-in Vela · 33/67')
 patch(phone,'Cuba Vela · 60/40','Vela terbina dalam · 33/67')
 block(phone,'            SharedPreferences.Editor e=prefs.edit().putBoolean("vela33"', '            if(SplitLayout.current()', '''            prefs.edit().putBoolean("embedded40",!vela).apply();
 ''')
-block(phone,'            put(c,Ui.text(this,t("Install Vela', '        } else {\n        put(c,Ui.button(this,t("Check Waze', '''            put(c,Ui.text(this,t("Map left · Media right. While parked, allow location and start a route in Maps.",
+block(phone,'            // BEGIN_EXTERNAL_VELA_TEMPLATE', '        } else {\n        put(c,Ui.button(this,t("Check Waze', '''            put(c,Ui.text(this,t("Map left · Media right. While parked, allow location and start a route in Maps.",
                 "Peta kiri · Media kanan. Ketika parkir, benarkan lokasi dan mulakan laluan dalam Peta."),14,Ui.TEXT_DIM),10);
             put(c,Ui.accentButton(this,t("Maps · Choose route","Peta · Pilih laluan"),v->
                 startActivity(new Intent().setClassName(this,"app.vela.MainActivity"))),10);

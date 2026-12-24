@@ -1,58 +1,33 @@
 ---
 name: android-auto-split
-description: Architecture facts and hard limits for building Android Auto (projection) apps that show other apps or media on the car screen, as learned on SplitScreenX. Use before designing or debugging anything that runs on the Android Auto car display, hosts other apps on virtual displays, or plays video in Android Auto.
+description: Use for SplitScreenX Android Auto development, RC4 regression diagnosis, Vela navigation, parked media, standalone builds and device verification.
 ---
 
-# Android Auto split-screen: verified architecture notes
+# SplitScreenX standalone development
 
-Each fact below has its evidence next to it. Re-check facts marked *unverified* before relying on them.
+Start from the current tip of `splitx-4.0-integrated` or work descended from it. RC4 (`72cc51e1e8490e4fb386341551c82572c06e022a`, code 43) is the minimum baseline. Preserve later changes. Read [AGENTS.md](../../../AGENTS.md) for the branch and test policy and [integration/README.md](../../../integration/README.md) for build steps.
 
-## 1. How apps reach the car screen
+**Keep the app standalone without Shizuku.** Never introduce a shell bridge, root, privileged virtual displays, input injection, installer impersonation or host-validation workarounds. This also applies to optional dependencies and troubleshooting advice. The v2 stable branch and excluded phone-app host under `app/src/main/java/` are historical. Port useful logic in isolation.
 
-| Kind | API | Who hosts the UI | Can a third-party app host it? |
-|---|---|---|---|
-| Fermata Auto, YT Auto, SplitScreenX | Unofficial `aauto-sdk`: `CarActivityService` + `CarActivity`, intent category `com.google.android.gms.car.category.CATEGORY_PROJECTION` | Android Auto (gearhead) | **No.** `com.google.android.gms.car.a/g` in `aauto.aar` loads `com.google.android.gms.car.DynamicApiFactory` from the gearhead APK through `createPackageContext(...)`, and `newCarActivityServiceProxy` returns the private host binder. Hosting it means reimplementing gearhead |
-| Car App Library apps (templates; navigation apps draw the map on a host-provided Surface) | `androidx.car.app.CarAppService` | Android Auto | **No** for production apps. `HostValidator` accepts only allow-listed host signatures or holders of `android.car.permission.TEMPLATE_RENDERER` |
-| Media apps (audio) | `MediaBrowserServiceCompat` | Android Auto media template | Partly: any client may connect if the app's caller check allows it. Audio only |
+## Trace the actual v4 path
 
-Android Auto shows **one** projection app at a time. The Coolwalk dashboard (map + media card) is built into Android Auto and cannot be extended to arbitrary apps.
+1. Check the tree and branch before editing. Work in `app/src/standalone/java/com/splitscreenx/auto/` and `integration/`. Review the exact substitutions in `integration/merge.py` alongside each input. Inspect the generated result after preparation. Never patch only the generated copy.
+2. Follow projection from `SplitCarService` to `SplitCarActivity` and `SplitLayout`. Distinguish launcher discovery, service binding, handshake, session creation, surface delivery and actual content. Record the first stage that fails.
+3. Preserve the built-in, internal Vela navigation service. In landscape, the left third is the map and the right two thirds are media after excluding the divider. Keep the Vela divider fixed. A tap stops active media. Check stacked portrait separately.
+4. Trace external YT Auto through `CarSurfacePane`. For the manual YouTube Web fallback use the standalone `WebPane`. Preserve the HTTPS allowlist, user gesture and renderer cleanup. Keep parked confirmation and stop media on pause. Do not resume video automatically after a car reconnect.
+5. Treat Waze as experimental. Host acceptance varies by provider. The optional Waze `MapShare` path uses user-consented Android MediaProjection for view-only sharing. This is separate from the retired privileged app host. Do not extend it to capture the entire phone.
 
-## 2. What SplitScreenX v1.x actually does
+## Diagnose by symptom
 
-```
-SplitCarActivity (our aauto CarActivity on the car screen)
-  └─ PaneView ×2: a TextureView/SurfaceView whose Surface feeds a trusted VirtualDisplay created by
-     the Shizuku shell bridge (uid 2000). `am start --display N` runs the *phone* activity of another
-     app on it, and touches are injected with InputManager.injectInputEvent.
-```
+| Symptom | Evidence and action |
+| --- | --- |
+| Missing in Android Auto | Check package, launcher settings, enabled state, device and Android Auto versions, projection service and merged metadata. Do not claim an installer guarantees visibility. |
+| GPS marker only | Check road geometry, map source, network, offline packs, glyphs and active route independently. Confirm maneuvers on the projected map. |
+| Rejected handshake | Record provider and negotiated API. Stop automatic retries on rejection. Keep Vela available. |
+| Blank media or frozen video | Compare first frame with sustained motion and controls. Check resize and renderer logs. Offer the manual Web fallback while parked. Never silently switch providers. |
+| Resize or reconnect failure | Verify 540 ↔ 492 px at width 960, major resize and rotation. Preserve the 45 s YT Auto create deadline. Test that stop, pause and provider changes cancel pending retries. |
+| Heat or stutter | Check thermal events and five-second sampling. Keep active producer scale stable, apply 75% on the next YT Auto start after moderate heat, and stop media at severe heat. |
 
-The CarView and AACast reference APKs use the same model, with root and LSPosed instead of Shizuku.
+## Finish the task
 
-**Consequence:** each pane shows the app's **phone UI**, not its Android Auto UI. Apps that behave differently on the phone while Android Auto is connected break in a pane:
-- **YT Auto:** video only in its own car activity. Field message: "it plays when you open YT Auto in the car". This cannot be fixed.
-- **Waze:** pane shows "NEXT TURNS / REPORTS AHEAD" instead of the map. *Unverified cause:* Android Auto connection detection, or secondary-display or size behaviour. v1.6.2 logs `Pane N: top activity …`.
-- **Google Maps phone UI:** works in a pane.
-- Waze evidence (car test 2026-12-04): top activity is `com.waze/.MainActivity` for both user 0 and the Dual apps clone, so the turn list is a state inside Waze's main activity. Google Maps works in the same pane. Waze users report that the phone opens the turn list by tapping the top banner, and that the phone shows "Reports Ahead" while CarPlay is active. Next check: `Android Auto connection seen by apps of user N: state=…` in the log (bridge `carConnection`, provider `androidx.car.app.connection`).
-
-## 3. Rule for "plays directly in Android Auto"
-
-Content that must behave like Fermata or YT Auto has to be rendered **by our own CarActivity**: our own views, WebView or player on the car window. Running another app's phone UI on a virtual display only approximates it.
-
-- v2.0 adds `native:web` panes (`ui/WebPane.java`): a WebView inside the car activity, defaulting to YouTube mobile. It needs no Shizuku and no virtual display.
-- Google blocks OAuth sign-in from embedded WebViews (`disallowed_useragent`, 2021 policy). Expect anonymous YouTube only.
-- Never let a WebView hand URLs to other apps (`intent:`, `vnd.youtube:`), because they would open on the phone.
-- Handle `onRenderProcessGone`. Returning false kills the whole app process, which ends the Android Auto session.
-
-## 4. Platform rules that bit us
-
-- Android Auto lists sideloaded projection apps only when the installer is `com.android.vending`, or when AA developer settings → Unknown sources is on. Use `pm install -i com.android.vending` through the shell bridge. After an update, Android Auto may need a force-stop to refresh its launcher list.
-- Shell uid 2000 holds ADD_TRUSTED_DISPLAY, INJECT_EVENTS, MANAGE_ACTIVITY_TASKS and INTERNAL_SYSTEM_WINDOW, so no root is needed.
-- 30 Hz virtual display sampled by the roughly 30 fps Android Auto encoder produces stutter. Render at 60 Hz.
-- Pane smallest width below 320 dp makes apps switch to odd layouts.
-- An in-app updater must run detached (`setsid`), because `pm install` kills our process and the bridge.
-
-## 5. Build & verify (this repo)
-
-- Local javac check against `android-34.jar` plus the aauto, Shizuku and hiddenapibypass jars. Generate strings from `i18n/strings.py`, kept in the session scratchpad.
-- The real build runs in GitHub Actions and is published as prerelease tag `build-<branch>`. Verify the APK with androguard (version, signer `CE 54 A2 E7…`, strings).
-- Test without a car: in-app 🚗 car simulation (CarSimLayout). It uses the car render path but has no Android Auto connection.
+Run the [clean build and verification steps](../../../integration/README.md). Keep the RC application ID and Compact ARM64 packaging. Record skipped checks and signing compatibility. Separate JVM and simulated results from emulator, phone and parked Honda Civic RS 2025 observations. A passing build is insufficient evidence of live navigation or playback. Redact personal locations and identifiers from shared logs.

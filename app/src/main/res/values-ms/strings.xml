@@ -1,5 +1,5 @@
 <resources>
-    <string name="divider_description">Pembahagi panel — seret untuk ubah saiz, ketik untuk hentikan video atau tukar sisi</string>
+    <string name="divider_description">Pembahagi panel. Ketik untuk hentikan media yang sedang dimainkan.</string>
     <string name="tile_label">Hantar ke kereta</string>
     <string name="nav_unavailable">Tindakan tidak tersedia. Semak sesi Waze dan log.</string>
 </resources>

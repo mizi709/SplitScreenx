@@ -11,7 +11,7 @@ import android.view.ViewConfiguration;
 import com.splitscreenx.auto.R;
 
 /**
- * Divider between the panes: drag to resize, tap to open the control panel.
+ * SplitLayout owns gestures. Integrated Vela locks the ratio and a tap stops active media.
  * Vertical bar for a side-by-side split, horizontal bar for a stacked (portrait) split.
  */
 public class DividerView extends View {

@@ -13,8 +13,8 @@ import com.splitscreenx.auto.ui.SplitLayout;
 
 /**
  * Runs on the car screen inside Android Auto (legacy projection API). Hosts the split view.
- * Virtual displays survive onPause/onStop (e.g. switching to another Android Auto app) and are
- * only released in onDestroy (Android Auto disconnected / activity finished).
+ * SplitLayout hides the map, cancels pending retries and stops media on pause.
+ * Destroy releases the remaining host resources. Reopening video requires user action.
  *
  * Every call into our own UI is guarded: an exception here would crash the app process, which
  * Android Auto reports as "SplitScreenX has stopped" and closes the projection.
@@ -29,7 +29,7 @@ public class SplitCarActivity extends CarActivity {
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         // Handle every configuration change ourselves (day/night, density, size); recreating the
-        // activity would tear down the virtual displays.
+        // activity would tear down the panel surfaces.
         setIgnoreConfigChanges(0xFFFFFFFF);
         try {
             layout = new SplitLayout(this, true);
