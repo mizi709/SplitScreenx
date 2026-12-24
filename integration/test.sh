@@ -2,7 +2,9 @@
 set -eu
 d=$(mktemp -d)
 trap 'rm -rf "$d"' EXIT
-java -m jdk.compiler/com.sun.tools.javac.Main -d "$d" integration/*.java
+ui=app/src/standalone/java/com/splitscreenx/auto/ui
+java -m jdk.compiler/com.sun.tools.javac.Main -d "$d" integration/*.java "$ui/RenderPolicy.java" "$ui/SessionPolicy.java"
+java -cp "$d" com.splitscreenx.auto.ui.SessionPolicyTest
 java -cp "$d" com.splitscreenx.auto.ui.GeometryTest
 
 if [[ -f vela/app/src/main/java/com/splitscreenx/auto/ui/SplitLayout.java ]]; then

@@ -43,6 +43,41 @@ public final class SplitLayout extends FrameLayout implements DividerView.Callba
                 Toast.LENGTH_LONG).show();
     };
     private int level, frameRate;
+    private WebPane web;
+    private final SessionPolicy mapBudget=new SessionPolicy(), mediaBudget=new SessionPolicy();
+    private final Runnable retryMedia=()->open(true), retryMap=()->open(false);
+    private final Runnable sampleHeat=new Runnable(){
+        public void run(){
+            if (!resumed || released) return;
+            try {
+                int n=power.getCurrentThermalStatus();
+                if(n!=level) temperature(n);
+            } catch(RuntimeException ignored){}
+            postDelayed(this,5000);
+        }
+    };
+
+    private boolean parkedStart(){
+        if (!SessionPolicy.mayStart(resumed,released,level,policy.stopped())) return false;
+        return !policy.stopped() || policy.restart(level);
+    }
+    private void openWeb(){
+        if (!parkedStart() || web!=null || video!=null) return;
+        removeCallbacks(retryMedia);
+        consent=false;
+        videoError=null;
+        videoBox.removeAllViews();
+        try {
+            web=new WebPane(getContext(),this::stopVideo,this::webFailed);
+            videoBox.addView(web,new LayoutParams(-1,-1));
+            changed();
+        } catch(RuntimeException | LinkageError e){ webFailed(); }
+    }
+    private void webFailed(){
+        L.w("YouTube Web renderer unavailable");
+        stopVideo();
+        Toast.makeText(getContext(),lang(getContext(),"WebView unavailable","WebView tidak tersedia"),Toast.LENGTH_SHORT).show();
+    }
     private float ratio, pending;
 
     public SplitLayout(Context c, boolean projected) {
@@ -94,6 +129,8 @@ public final class SplitLayout extends FrameLayout implements DividerView.Callba
         ratio = RenderPolicy.clamp(prefs.getFloat("carRatio31", 1f/3f));
         boolean next=prefs.getBoolean("vela33",false);
         if (next!=vela) {
+            removeCallbacks(retryMap);
+            mapBudget.reset();
             if(projected) MapShare.end();
             if(map!=null) map.close();
             map=null;
@@ -142,6 +179,7 @@ public final class SplitLayout extends FrameLayout implements DividerView.Callba
     public String status(boolean media) {
         if (!media && projected && companion) return "internal map off · check dashboard";
         if (!media && projected && !vela) return mirror == null ? "share from phone" : "screen sharing";
+        if (media && web!=null) return "YouTube Web · parked";
         if (media && policy.stopped()) return "thermal pause";
         CarSurfacePane pane = media ? video : map;
         String error = media ? videoError : mapError;
@@ -164,17 +202,22 @@ public final class SplitLayout extends FrameLayout implements DividerView.Callba
         sub.setPadding(0,pad,0,pad);
         group.addView(sub);
         group.addView(Ui.accentButton(c,button,click));
+        if (box==videoBox) {
+            Button fallback=Ui.button(c,lang(c,"Parked · YouTube Web","Sudah parkir · YouTube Web"),v->openWeb());
+            group.addView(fallback);
+            if(consent) group.addView(Ui.button(c,lang(c,"Stop","Henti"),v->stopVideo()));
+        }
         scroll.addView(group);
         box.addView(scroll,new LayoutParams(-1,-1));
     }
 
     private void offerVideo() {
-        if (video != null || videoError != null || released) return;
+        if (web != null || video != null || videoError != null || released) return;
         Context c = getContext();
         String note = policy.stopped() ? lang(c,"Cooling down. Retry below moderate.","Telefon panas. Cuba semula selepas sejuk.")
                 : lang(c,"Video only while parked. Stop before driving.","Video ketika parkir sahaja. Hentikan sebelum memandu.");
         message(videoBox,"YT Auto",note,lang(c,"Parked · Start","Sudah parkir · Mula"),v -> {
-            if (level >= 3 || policy.stopped() && !policy.restart(level)) return;
+            if (!parkedStart()) return;
             consent = true;
             open(true);
         });
@@ -248,7 +291,9 @@ public final class SplitLayout extends FrameLayout implements DividerView.Callba
 
     private void open(boolean media) {
         if (released || !resumed || (media && (!consent || policy.stopped()))) return;
-        if (media ? video != null : map != null) return;
+        if (media ? video != null || web != null : map != null) return;
+        removeCallbacks(media ? retryMedia : retryMap);
+        if (media) policy.beginVideo(eco);
         FrameLayout box = media ? videoBox : mapBox;
         box.removeAllViews();
         if (media) videoError = null; else mapError = null;
@@ -256,9 +301,19 @@ public final class SplitLayout extends FrameLayout implements DividerView.Callba
             if (released) return;
             if (media) { video = null; videoError = reason; }
             else { map = null; mapError = reason; }
-            if (media) stop.setVisibility(GONE);
+            if (media) {
+                policy.endVideo();
+                stop.setVisibility(GONE);
+            }
+            SessionPolicy budget=media ? mediaBudget : mapBudget;
+            int delay=resumed && (media ? consent && !policy.stopped() : vela) ? budget.nextDelay(reason) : 0;
+            if(delay>0) {
+                L.i((media?"YT Auto":"Vela")+" retry in "+delay+" ms");
+                postDelayed(media ? retryMedia : retryMap,delay);
+            }
             if (!media && !vela && reason.startsWith("handshake security rejected")) rejectedMap(box);
-            else message(box,media ? "YT Auto" : (vela ? "Vela" : "Waze"),reason,lang(getContext(),"Retry","Cuba lagi"), v -> open(media));
+            else message(box,media ? "YT Auto" : (vela ? "Vela" : "Waze"),reason+(delay>0 ? " · "+lang(getContext(),"reconnecting","menyambung semula") : ""),
+                    lang(getContext(),"Retry","Cuba lagi"), v -> {budget.reset();open(media);});
             changed();
         });
         if (media) {
@@ -271,6 +326,13 @@ public final class SplitLayout extends FrameLayout implements DividerView.Callba
     }
 
     public void stopVideo() {
+        removeCallbacks(retryMedia);
+        mediaBudget.reset();
+        policy.endVideo();
+        if(web!=null){
+            WebPane old=web; web=null;
+            try {old.close();} catch(RuntimeException ignored){}
+        }
         consent = false;
         stop.setVisibility(GONE);
         if (video != null) video.close();
@@ -286,6 +348,7 @@ public final class SplitLayout extends FrameLayout implements DividerView.Callba
     public void onHostResume() {
         if (released || resumed) return;
         resumed = true;
+        postDelayed(sampleHeat,5000);
         try {
             temperature(power.getCurrentThermalStatus());
             power.addThermalStatusListener(thermal);
@@ -293,13 +356,16 @@ public final class SplitLayout extends FrameLayout implements DividerView.Callba
         } catch (RuntimeException e) { L.w("Thermal status unavailable"); }
         if (projected && !vela) promptShare();
         else if (map != null) map.setShown(true);
-        else if (mapError == null) open(false);
+        else if (vela || mapError == null) open(false);
         offerVideo();
     }
 
     public void onHostPause() {
         if (!resumed) return;
         resumed = false;
+        removeCallbacks(sampleHeat);
+        removeCallbacks(retryMap);
+        mapBudget.reset();
         if (projected && mirror!=null) MapShare.end();
         if (listening) {
             try { power.removeThermalStatusListener(thermal); } catch (RuntimeException ignored) {}
@@ -329,6 +395,7 @@ public final class SplitLayout extends FrameLayout implements DividerView.Callba
         return super.dispatchTouchEvent(e);
     }
     public boolean handleBack() {
+        if(mediaFocused && web!=null){web.back(this::stopVideo);return true;}
         CarSurfacePane pane = mediaFocused ? video : map;
         if (pane == null) return false;
         pane.back();
@@ -401,6 +468,7 @@ public final class SplitLayout extends FrameLayout implements DividerView.Callba
         configure();
     }
     public void onDividerTap() {
+        if(web!=null || videoError!=null){stopVideo();return;}
         if (video != null) stopVideo();
         else {
             prefs.edit().putBoolean("flip", !flipped).apply();

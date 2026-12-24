@@ -139,6 +139,8 @@ public class MainActivity extends Activity {
         put(root,Ui.title(this,"SplitScreenX",31),3);
         status=Ui.text(this,"",15,Ui.TEXT_DIM);
         put(root,status,6);
+        readiness=Ui.text(this,"",14,Ui.TEXT);
+        put(card(t("Before you drive","Sebelum memandu")),readiness,8);
         vela=prefs.getBoolean("vela33",false);
         LinearLayout c=card(vela?"Vela  +  YT Auto":"Waze  +  YT Auto");
         put(c,Ui.button(this,vela?t("Switch to Waze","Tukar ke Waze"):t("Try Vela · 60/40","Cuba Vela · 60/40"),v->{
@@ -183,7 +185,7 @@ public class MainActivity extends Activity {
         }
         put(c,Ui.text(this,t("In Android Auto, open SplitScreenX. Start video only when parked. Tap the divider to stop video.",
                 "Buka SplitScreenX dalam Android Auto. Mulakan video ketika parkir sahaja. Ketik pembahagi untuk hentikan video."),14,Ui.WARN),10);
-        put(c,Ui.button(this,t("Stop YT Auto panel","Hentikan panel YT Auto"),v->{
+        put(c,Ui.button(this,t("Stop media panel","Hentikan panel media"),v->{
             if(SplitLayout.current()!=null) SplitLayout.current().stopVideo();
         }),10);
         if(!vela) {
@@ -205,7 +207,7 @@ public class MainActivity extends Activity {
         put(c,Ui.text(this,t("Only if Android Auto already shows Waze beside this app. Stops sharing and hides the internal map. Android Auto controls the card and its size.",
                 "Hanya jika Android Auto sudah memaparkan Waze di sisi app ini. Perkongsian dihentikan dan panel peta dalaman disembunyikan. Android Auto mengawal kad dan saiznya."),14,Ui.TEXT_DIM),8);
         }
-        toggle(c,"eco",t("Eco · video at 75% scale","Jimat · skala video 75%"));
+        toggle(c,"eco",t("Eco · 75% on next YT Auto start","Jimat · 75% pada sesi YT Auto seterusnya"));
         toggle(c,"flip",t("Swap panel positions","Tukar sisi panel"));
         toggle(c,"third",t("Third panel · clock and thermal status","Panel ketiga · jam dan status haba"));
         put(c,Ui.text(this,t("Drag the divider and release to resize. At severe thermal status, the video session closes.",
@@ -260,13 +262,35 @@ public class MainActivity extends Activity {
         return getPackageManager().resolveService(new Intent("androidx.car.app.CarAppService").setPackage(pkg),0)!=null
                 ?t("Service found","Service ditemui"):t("Service unavailable","Service tidak tersedia");
     }
+    private TextView readiness;
+    private final Runnable monitor = new Runnable(){
+        public void run(){ refresh(); readiness.postDelayed(this,5000); }
+    };
+    private String readinessText(){
+        boolean fine=checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)==0;
+        String gps=t("Off","Mati"),heat="?";
+        try {
+            if(getSystemService(android.location.LocationManager.class).isLocationEnabled())
+                gps=fine?t("Precise","Tepat"):t("Allow precise location","Benarkan lokasi tepat");
+        } catch(RuntimeException ignored){}
+        try {
+            int n=getSystemService(android.os.PowerManager.class).getCurrentThermalStatus();
+            heat=n>=3?t("Severe · stop video","Panas · henti video"):n==2?t("Moderate · Eco next session","Sederhana · Eco sesi depan"):t("Normal","Normal");
+        }catch(RuntimeException ignored){}
+        String web="—";
+        try { web=android.webkit.WebView.getCurrentWebViewPackage()!=null?t("Available","Tersedia"):t("Unavailable","Tiada"); }
+        catch(RuntimeException ignored){}
+        return "Android Auto  ·  "+(SplitLayout.inCar()?t("Connected","Bersambung"):t("No active car session","Tiada sesi kereta"))+
+            "\nGPS  ·  "+gps+"\nThermal  ·  "+heat+"\nWebView  ·  "+web+"\nYT Auto  ·  "+videoReady;
+    }
     private String mapReady, videoReady;
     private void refresh(){
+        readiness.setText(readinessText());
         SplitLayout s=SplitLayout.current();
         status.setText(s==null?t("Waiting for a session","Menunggu sesi"):SplitLayout.inCar()?"Android Auto":t("Phone preview","Pratonton telefon"));
         if(vela) waze.setText("Vela   ·   "+(s==null?mapReady:s.status(false)));
         else waze.setText(s==null?t("Waze · current profile · ","Waze · profil semasa · ")+mapReady:"Waze   ·   "+s.status(false));
-        yt.setText("YT Auto   ·   "+(s==null?videoReady:s.status(true)));
+        yt.setText("Media   ·   "+(s==null?videoReady:s.status(true)));
         preview.setVisibility(s==null?View.VISIBLE:View.GONE);
         if(vela) return;
         send.setVisibility(SplitLayout.inCar()?View.GONE:View.VISIBLE);
@@ -278,9 +302,10 @@ public class MainActivity extends Activity {
     @Override protected void onResume(){
         super.onResume();
         mapReady=check(vela?SplitLayout.VELA:SplitLayout.MAP);videoReady=check(SplitLayout.VIDEO);
-        SplitLayout.listener=update;refresh();
+        SplitLayout.listener=update;readiness.removeCallbacks(monitor);monitor.run();
     }
     @Override protected void onPause(){
+        readiness.removeCallbacks(monitor);
         if(SplitLayout.listener==update) SplitLayout.listener=null;
         super.onPause();
     }
