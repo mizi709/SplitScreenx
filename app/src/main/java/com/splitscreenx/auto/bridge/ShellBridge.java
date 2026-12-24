@@ -219,7 +219,7 @@ public final class ShellBridge {
         } catch (Throwable t) {
             // e.g. IllegalStateException "Not an attached client" right after the Shizuku server
             // (re)started: field logs showed it crashing App.onCreate here. Retry with backoff instead.
-            long wait = Math.min(30_000L, 1500L << Math.min(shizukuErrors, 5));
+            long wait = ShizukuInfo.retryDelay(shizukuErrors);
             if (shizukuErrors++ < 3) L.w("Shizuku not ready yet, retry in " + wait + " ms: " + t);
             setState(State.NO_SHIZUKU);
             main.removeCallbacks(retry);

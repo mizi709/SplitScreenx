@@ -35,7 +35,6 @@ import java.util.List;
 public class SplitLayout extends FrameLayout implements DividerView.Callback, PaneView.Host,
         ShellBridge.Listener {
 
-    private static final float[] SNAPS = {1f / 3f, 0.5f, 2f / 3f};
     private static final float SNAP_DIST = 0.02f;
 
     private final Prefs prefs;
@@ -211,10 +210,7 @@ public class SplitLayout extends FrameLayout implements DividerView.Callback, Pa
 
     /** @return {firstLength, dividerSize, secondLength} along the split axis (ignores maximize). */
     private int[] computeSplit(int length) {
-        int usable = Math.max(0, length - dividerSize);
-        float firstFrac = navFirst ? navFraction : 1f - navFraction;
-        int first = Math.round(usable * firstFrac);
-        return new int[]{first, dividerSize, usable - first};
+        return PaneMath.split(length, dividerSize, navFirst, navFraction);
     }
 
     @Override
@@ -391,7 +387,7 @@ public class SplitLayout extends FrameLayout implements DividerView.Callback, Pa
         int usable = length - 2 * gap - dividerSize;
         if (usable <= 0) return;
         float firstFrac = (pos - gap - dividerSize / 2f) / usable;
-        for (float s : SNAPS) if (Math.abs(firstFrac - s) < SNAP_DIST) firstFrac = s;
+        firstFrac = PaneMath.snap(firstFrac, SNAP_DIST);
         navFraction = Prefs.clamp(navFirst ? firstFrac : 1f - firstFrac);
         requestLayout();
     }

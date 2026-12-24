@@ -22,10 +22,13 @@ public class SendToCarTile extends TileService {
         Tile t = getQsTile();
         if (t == null) return;
         boolean live = SplitLayout.live() != null;
+        boolean noShizuku = com.splitscreenx.auto.bridge.ShellBridge.get().state()
+                == com.splitscreenx.auto.bridge.ShellBridge.State.NO_SHIZUKU;
         t.setLabel(Tr.s(this, R.string.tile_label));
         t.setState(live ? Tile.STATE_ACTIVE : Tile.STATE_INACTIVE);
         if (Build.VERSION.SDK_INT >= 29) {
-            t.setSubtitle(Tr.s(this, live ? R.string.tile_sub_live : R.string.tile_sub_offline));
+            t.setSubtitle(Tr.s(this, noShizuku ? R.string.tile_sub_no_shizuku
+                    : live ? R.string.tile_sub_live : R.string.tile_sub_offline));
         }
         t.updateTile();
     }

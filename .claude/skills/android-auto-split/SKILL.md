@@ -17,6 +17,8 @@ Each fact below has its evidence next to it. Re-check facts marked *unverified* 
 
 Android Auto shows **one** projection app at a time. The Coolwalk dashboard (map + media card) is built into Android Auto and cannot be extended to arbitrary apps.
 
+**Correction (Dec 2026):** the "No" for Car App Library apps depends on each app's `HostValidator`. In the 3.x/4.x branches a third-party host (`CarSurfacePane`) was rejected by Waze ("security rejected"), but YT Auto 1.11 accepted the handshake (API 7) and delivered a first frame on an emulator. Real video playback that way is unproven (black frame, then a media process crash).
+
 ## 2. What SplitScreenX v1.x actually does
 
 ```

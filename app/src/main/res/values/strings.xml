@@ -137,6 +137,17 @@
     <string name="profile_word">Profile</string>
     <string name="ratio_map_third">Map 1/3</string>
     <string name="ratio_map_two_thirds">Map 2/3</string>
+    <string name="ready_aa_hidden">Android Auto may hide this app. Use \"Reinstall as Play Store\" below, or turn on Unknown sources in Android Auto\'s developer settings.</string>
+    <string name="ready_aa_ok">Android Auto can list this app</string>
+    <string name="ready_cool">Phone temperature is normal</string>
+    <string name="ready_hot">Phone is hot: the panes will use a lower resolution</string>
+    <string name="ready_no">Fix the ⚠ items before you drive</string>
+    <string name="ready_no_app">no app installed for this pane</string>
+    <string name="ready_reboot_auto">Shizuku stops when the phone restarts. Your version can start itself on a trusted Wi-Fi network: turn on start on boot in Shizuku, and check here again after every restart, before you leave the Wi-Fi.</string>
+    <string name="ready_reboot_manual">Shizuku stops when the phone restarts. Start it again before driving. Shizuku 13.6 or newer on Android 13+ can start itself on a trusted Wi-Fi network.</string>
+    <string name="ready_shizuku_ok">Shizuku is running</string>
+    <string name="ready_title">Ready to drive?</string>
+    <string name="ready_yes">Everything needed is ready</string>
     <string name="reinstall_body">Shizuku will reinstall SplitScreenX with installer com.android.vending (same as KingInstaller). Settings are kept. The app closes itself; open it again after ~10 seconds.</string>
     <string name="reinstall_title">Reinstall as Play Store?</string>
     <string name="reinstalling">Reinstalling…</string>
@@ -182,6 +193,7 @@
     <string name="thermal_severe">very hot — reduce load / let the phone cool down</string>
     <string name="tile_label">Send to car</string>
     <string name="tile_sub_live">Car screen on</string>
+    <string name="tile_sub_no_shizuku">Shizuku is off</string>
     <string name="tile_sub_offline">Saves for next drive</string>
     <string name="update_done">✓ Update installed. SplitScreenX is now version %1$s (installer: Play Store).</string>
     <string name="update_failed">Failed: %1$s</string>

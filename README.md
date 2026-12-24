@@ -306,6 +306,15 @@ Perubahan:
 
 Had: pemindahan task bergantung pada app itu sendiri. Waze masih memaparkan senarai belokan jika ia nampak sambungan Android Auto (lihat v2.1.0).
 
+### v2.4.0-stable: kestabilan
+
+Dibina atas v2.2.0. Tidak berkaitan dengan branch eksperimen 2.4.x / 3.x / 4.x. `versionCode` 26 supaya boleh dipasang di atas 3.3.0 (25).
+
+* **Haba semasa memandu:** sebelum ini status haba hanya dibaca semasa panel dibuka. Kini setiap panel app menyemaknya setiap 5 s dan menurunkan resolusi ke 75% sekali bagi setiap sesi (idea dari branch 2.3.0). Saiz dalam dp kekal, tetapi densiti berubah, jadi sesetengah app mungkin memuat semula skrinnya sekali. Kadar 60 Hz hanya berubah bila panel dibuka semula. Panel YouTube/Web tidak terlibat.
+* **Bug:** semakan "app tertutup" berhenti selepas panel bertukar dari YouTube/Web ke app biasa, jadi butang "Buka semula" tidak muncul.
+* **Kad "Sedia untuk memandu?"** di bahagian atas app: Shizuku, Android Auto, app setiap panel, suhu, dan panduan selepas telefon dimulakan semula. Tile memaparkan "Shizuku tidak aktif" bila perlu.
+* **Ujian unit** (`app/src/test`) untuk saiz panel, pembahagi, dasar haba, pemilihan app "Hantar ke kereta" dan sela cuba semula Shizuku. CI menjalankannya sebelum membina APK. Lapisan Android (paparan maya, Shizuku, Android Auto) masih perlu diuji pada telefon dan kereta.
+
 ## 8. Had yang diketahui (jujur)
 
 | Isu | Sebab | Mitigasi |

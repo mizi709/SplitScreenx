@@ -60,13 +60,6 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
     private static final long POLL_MS = 5000;
     private static final long CLOSED_GRACE_MS = 5000;
     private static final int MAX_POINTERS = 10;
-    /**
-     * Android's compatibility definition requires handheld screens to be at least 320dp wide
-     * (smallest width). Narrower panes made apps such as Waze switch to odd layouts: field log
-     * had the map pane at 377 px @ 235 dpi = 257 dp.
-     */
-    private static final int MIN_SW_DP = 320;
-
     public final int slot;
     private final Prefs prefs;
     private final ShellBridge bridge = ShellBridge.get();
@@ -100,6 +93,8 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
     private int vdW, vdH, dpi;
     private int densityRefPx;
     private int sessionPerf = Prefs.PERF_BALANCED;
+    /** Resolution was lowered during this session because the phone got hot (kept until reopened). */
+    private boolean reducedForHeat;
     private String component;
     /** Android user of the target app (-1 = ours). Clones in Dual apps / work profile use theirs. */
     private int targetUser = -1;
@@ -493,6 +488,7 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
         int w = getWidth(), h = getHeight();
         if (w < 2 || h < 2) return;
 
+        reducedForHeat = false;
         sessionPerf = prefs.effectivePerfMode(getContext());
         if (sessionPerf != prefs.perfMode()) L.i("Pane " + slot + ": phone is hot, using the cool preset");
         computeSize(w, h, true);
@@ -626,6 +622,7 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
             // surface vanished meanwhile / pane hidden; keep the display running headless
             setRemoteSurface(null);
         }
+        schedulePoll(); // dropDisplay() stopped it (browser pane -> app)
         launchCurrent(false);
     }
 
@@ -720,6 +717,13 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
         schedulePoll();
         // Nothing to watch while hidden / busy; avoids needless binder + system_server work.
         if (hidden || displayId <= 0 || launching || creating) return;
+        if (PaneMath.reduceForHeat(com.splitscreenx.auto.Thermal.isHot(getContext()), prefs.autoEco(), reducedForHeat,
+                sessionPerf == Prefs.PERF_ECO, resizing || gestureActive)) {
+            // Same display and task, fewer pixels. The refresh rate only changes when the pane is reopened.
+            reducedForHeat = true;
+            L.i("Pane " + slot + ": phone is hot, lowering the resolution now");
+            commitResize();
+        }
         final int gen = generation;
         final int id = displayId;
         final ISplitService svc = bridge.service();
@@ -764,22 +768,11 @@ public class PaneView extends FrameLayout implements TextureView.SurfaceTextureL
     // ------------------------------------------------------------------ sizing
 
     private void computeSize(int viewW, int viewH, boolean fresh) {
-        float res = prefs.effectiveResolution(sessionPerf);
-        int newW = Math.max(16, Math.round(viewW * res));
-        int newH = Math.max(16, Math.round(viewH * res));
-        int ref = Math.max(16, Math.round((densityRefPx > 0 ? densityRefPx : viewH) * res));
-        int wantDpi = Math.max(72, Math.min(640, Math.round(ref / 3f * prefs.density(slot))));
-        int swCap = Math.max(72, Math.min(newW, newH) * 160 / MIN_SW_DP);
-        if (fresh || dpi <= 0 || Math.abs(wantDpi - dpi) > dpi * 0.15f) {
-            // new session / rotation / other car screen
-            dpi = Math.min(wantDpi, swCap);
-        } else if (dpi > swCap * 1.05f) {
-            // pane made narrower than 320dp: lower the density once (only on drag end, never while
-            // dragging); widening never raises it again, so the app is not recreated back and forth
-            dpi = swCap;
-        }
-        vdW = newW;
-        vdH = newH;
+        float res = prefs.effectiveResolution(reducedForHeat ? Prefs.PERF_ECO : sessionPerf);
+        int[] d = PaneMath.display(viewW, viewH, densityRefPx, res, prefs.density(slot), fresh ? 0 : dpi);
+        vdW = d[0];
+        vdH = d[1];
+        dpi = d[2];
     }
 
     public void beginResize() {

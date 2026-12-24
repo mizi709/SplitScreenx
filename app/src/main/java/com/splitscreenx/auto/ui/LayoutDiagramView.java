@@ -29,7 +29,6 @@ public class LayoutDiagramView extends View {
         void onDividerEnd(float navFraction);
     }
 
-    private static final float[] SNAPS = {1f / 3f, 0.5f, 2f / 3f};
     private static final float SNAP_DIST = 0.03f;
     private static final int NAV_COLOR = 0xFF0E3A4F;
     private static final int NAV_STROKE = 0xFF4FC3F7;
@@ -251,7 +250,7 @@ public class LayoutDiagramView extends View {
         float len = (stacked ? frame.height() : frame.width()) - 2 * gap;
         if (len <= 0) return navFraction;
         float firstFrac = (pos - start) / len;
-        for (float s : SNAPS) if (Math.abs(firstFrac - s) < SNAP_DIST) firstFrac = s;
+        firstFrac = PaneMath.snap(firstFrac, SNAP_DIST);
         return Prefs.clamp(navFirst ? firstFrac : 1f - firstFrac);
     }
 }

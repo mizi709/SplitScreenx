@@ -51,6 +51,7 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
     private TextView statusText;
     private TextView thermalText;
     private LinearLayout statusButtons;
+    private LinearLayout readyBox;
     private LinearLayout appsBox;
     private TextView installerText;
     private TextView logText;
@@ -104,6 +105,7 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
         root.addView(Ui.text(this, t(R.string.main_subtitle), 14, Ui.TEXT_DIM));
         root.addView(buildLanguageRow(), topLp(10));
 
+        root.addView(buildReadyCard(), cardLp());
         root.addView(buildStatusCard(), cardLp());
         root.addView(buildAppsCard(), cardLp());
         root.addView(buildLayoutCard(), cardLp());
@@ -276,6 +278,75 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
                 .show();
     }
 
+    // ------------------------------------------------------------------ ready to drive
+
+    private View buildReadyCard() {
+        LinearLayout c = card(t(R.string.ready_title));
+        readyBox = new LinearLayout(this);
+        readyBox.setOrientation(LinearLayout.VERTICAL);
+        c.addView(readyBox);
+        return c;
+    }
+
+    /** One look before driving: everything that can leave a pane empty, with what to do about it. */
+    private void refreshReady() {
+        readyBox.removeAllViews();
+        boolean ok = true;
+        boolean needsBridge = !AppList.NATIVE_WEB.equals(prefs.component(Prefs.SLOT_NAV))
+                || !AppList.NATIVE_WEB.equals(prefs.component(Prefs.SLOT_MEDIA));
+        ShellBridge.State st = ShellBridge.get().state();
+        boolean bridgeOk = st == ShellBridge.State.READY || st == ShellBridge.State.IDLE
+                || st == ShellBridge.State.CONNECTING;
+        if (needsBridge) {
+            ok &= bridgeOk;
+            readyLine(bridgeOk, bridgeOk ? t(R.string.ready_shizuku_ok) : ShellBridge.describe(this, st));
+        }
+        boolean aa = isInstalled(GEARHEAD_PKG);
+        ok &= aa;
+        if (!aa) readyLine(false, t(R.string.aa_missing));
+        else readyLine(installerIsStore, t(installerIsStore ? R.string.ready_aa_ok : R.string.ready_aa_hidden));
+        ok &= readyPane(Prefs.SLOT_NAV, R.string.kind_map);
+        ok &= readyPane(Prefs.SLOT_MEDIA, R.string.kind_media);
+        boolean hot = Thermal.isHot(this);
+        readyLine(!hot, t(hot ? R.string.ready_hot : R.string.ready_cool));
+
+        TextView sum = Ui.title(this, t(ok ? R.string.ready_yes : R.string.ready_no), 16);
+        sum.setTextColor(ok ? Ui.OK : Ui.ERROR);
+        readyBox.addView(sum, 0);
+        if (needsBridge && isInstalled(SHIZUKU_PKG)) {
+            boolean auto = com.splitscreenx.auto.bridge.ShizukuInfo.canAutoStart(shizukuVersion(), Build.VERSION.SDK_INT);
+            readyBox.addView(Ui.text(this, t(auto ? R.string.ready_reboot_auto : R.string.ready_reboot_manual),
+                    12, Ui.TEXT_DIM), topLp(8));
+            if (!bridgeOk) {
+                readyBox.addView(Ui.accentButton(this, t(R.string.action_open_shizuku), v -> openApp(SHIZUKU_PKG)), topLp(8));
+            }
+        }
+    }
+
+    private boolean readyPane(int slot, int kind) {
+        String comp = prefs.component(slot);
+        int user = prefs.user(slot);
+        // a clone in another profile cannot be checked from here
+        boolean ok = comp != null && (AppList.NATIVE_WEB.equals(comp) || user >= 0 || AppList.isInstalled(this, comp));
+        String name = t(kind) + ": ";
+        if (!ok) name += t(R.string.ready_no_app);
+        else name += AppList.targetLabel(this, comp, user);
+        readyLine(ok, name);
+        return ok;
+    }
+
+    private void readyLine(boolean ok, String text) {
+        readyBox.addView(Ui.text(this, (ok ? "✓ " : "⚠ ") + text, 14, ok ? Ui.TEXT : Ui.WARN), topLp(4));
+    }
+
+    private String shizukuVersion() {
+        try {
+            return getPackageManager().getPackageInfo(SHIZUKU_PKG, 0).versionName;
+        } catch (PackageManager.NameNotFoundException e) {
+            return null;
+        }
+    }
+
     // ------------------------------------------------------------------ status
 
     private View buildStatusCard() {
@@ -305,6 +376,7 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
                     + ShellBridge.describe(this, st);
         }
         statusText.setText(text);
+        refreshReady();
         statusText.setTextColor(st == ShellBridge.State.READY || st == ShellBridge.State.IDLE ? Ui.OK
                 : st == ShellBridge.State.CONNECTING ? Ui.WARN : Ui.ERROR);
 
@@ -361,6 +433,7 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
         installerText.setText(sb.toString());
         installerText.setTextColor(play ? Ui.TEXT_DIM : Ui.WARN);
         installerIsStore = play;
+        refreshReady();
         maybePromptStoreInstall();
     }
 
@@ -589,6 +662,7 @@ public class MainActivity extends Activity implements ShellBridge.Listener {
     }
 
     private void refreshApps() {
+        refreshReady();
         appsBox.removeAllViews();
         appsBox.addView(appRow(Prefs.SLOT_NAV, t(R.string.pane_nav_title)));
         appsBox.addView(appRow(Prefs.SLOT_MEDIA, t(R.string.pane_media_title)), topLp(8));

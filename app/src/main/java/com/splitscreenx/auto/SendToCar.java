@@ -1,6 +1,5 @@
 package com.splitscreenx.auto;
 
-import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ResolveInfo;
@@ -75,32 +74,17 @@ public final class SendToCar {
     }
 
     static Pick pick(Context c, String list, boolean allowHidden) {
-        if (list == null || list.isEmpty() || list.equals("?")) return null;
-        String me = c.getPackageName();
-        Set<String> home = homePackages(c);
-        int myUser = android.os.Process.myUid() / 100000;
-        // tasks come top-most first: the first visible normal app is the one on screen, the first
-        // hidden one the app used last
-        for (String line : list.split("\n")) {
-            String[] f = line.split("\\|");
-            if (f.length < 4) continue;
-            ComponentName cn = ComponentName.unflattenFromString(f[0]);
-            if (cn == null) continue;
-            String pkg = cn.getPackageName();
-            int user = parse(f[1], -1);
-            int type = parse(f[3], 0);
-            if (!allowHidden && !"1".equals(f[2])) continue;
-            if (type != 0 && type != 1) continue; // 2 home, 3 recents, 4 assistant, 5 dream
-            if (pkg.equals(me) || EXCLUDED.contains(pkg) || home.contains(pkg)) continue;
-            Pick p = new Pick();
-            p.pkg = pkg;
-            p.user = (user < 0 || user == myUser) ? -1 : user;
-            Intent li = c.getPackageManager().getLaunchIntentForPackage(pkg);
-            p.comp = li != null && li.getComponent() != null
-                    ? li.getComponent().flattenToShortString() : cn.flattenToShortString();
-            return p;
-        }
-        return null;
+        Set<String> skip = homePackages(c);
+        skip.addAll(EXCLUDED);
+        skip.add(c.getPackageName());
+        TaskPicker.Task task = TaskPicker.pick(list, skip, allowHidden);
+        if (task == null) return null;
+        Pick p = new Pick();
+        p.pkg = task.pkg;
+        p.user = task.user == android.os.Process.myUid() / 100000 ? -1 : task.user;
+        Intent li = c.getPackageManager().getLaunchIntentForPackage(task.pkg);
+        p.comp = li != null && li.getComponent() != null ? li.getComponent().flattenToShortString() : task.component;
+        return p;
     }
 
     private static void apply(Context app, Pick p, Callback cb) {
@@ -133,13 +117,5 @@ public final class SendToCar {
         } catch (Throwable ignored) {
         }
         return out;
-    }
-
-    private static int parse(String s, int def) {
-        try {
-            return Integer.parseInt(s.trim());
-        } catch (Exception e) {
-            return def;
-        }
     }
 }

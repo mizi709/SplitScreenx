@@ -136,6 +136,17 @@
     <string name="profile_word">Profil</string>
     <string name="ratio_map_third">Peta 1/3</string>
     <string name="ratio_map_two_thirds">Peta 2/3</string>
+    <string name="ready_aa_hidden">Android Auto mungkin menyembunyikan app ini. Guna \"Pasang semula sebagai Play Store\" di bawah, atau hidupkan Unknown sources dalam tetapan developer Android Auto.</string>
+    <string name="ready_aa_ok">Android Auto boleh menyenaraikan app ini</string>
+    <string name="ready_cool">Suhu telefon normal</string>
+    <string name="ready_hot">Telefon panas: panel akan guna resolusi lebih rendah</string>
+    <string name="ready_no">Selesaikan perkara bertanda ⚠ sebelum memandu</string>
+    <string name="ready_no_app">tiada app dipasang untuk panel ini</string>
+    <string name="ready_reboot_auto">Shizuku berhenti bila telefon dimulakan semula. Versi anda boleh hidup sendiri pada Wi-Fi dipercayai: hidupkan start on boot dalam Shizuku, dan semak di sini setiap kali selepas restart, sebelum keluar dari liputan Wi-Fi.</string>
+    <string name="ready_reboot_manual">Shizuku berhenti bila telefon dimulakan semula. Hidupkan semula sebelum memandu. Shizuku 13.6 ke atas pada Android 13+ boleh hidup sendiri pada Wi-Fi dipercayai.</string>
+    <string name="ready_shizuku_ok">Shizuku sedang berjalan</string>
+    <string name="ready_title">Sedia untuk memandu?</string>
+    <string name="ready_yes">Semua keperluan sudah sedia</string>
     <string name="reinstall_body">SplitScreenX akan dipasang semula oleh Shizuku dengan installer com.android.vending (sama seperti KingInstaller). Tetapan dikekalkan. App akan tertutup sendiri; buka semula selepas ~10 saat.</string>
     <string name="reinstall_title">Pasang semula sebagai Play Store?</string>
     <string name="reinstalling">Memasang semula…</string>
@@ -181,6 +192,7 @@
     <string name="thermal_severe">sangat panas — kurangkan beban / biarkan telefon sejuk</string>
     <string name="tile_label">Hantar ke kereta</string>
     <string name="tile_sub_live">Skrin kereta aktif</string>
+    <string name="tile_sub_no_shizuku">Shizuku tidak aktif</string>
     <string name="tile_sub_offline">Simpan untuk pemanduan seterusnya</string>
     <string name="update_done">✓ Kemas kini berjaya. SplitScreenX kini versi %1$s (installer: Play Store).</string>
     <string name="update_failed">Gagal: %1$s</string>
