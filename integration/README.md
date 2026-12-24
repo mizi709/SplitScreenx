@@ -8,7 +8,6 @@ Use the latest `splitx-4.0-integrated` descendant of [RC4](https://github.com/mi
 | --- | --- |
 | `app/src/standalone/java/` | Active host inputs including CarSurfacePane, WebPane, RenderPolicy and SessionPolicy |
 | `app/src/main/AndroidManifest.xml`, selected `app/src/main/res/` and `app/aauto.gradle` | Shared inputs consumed by the integration script |
-| `app/src/main/java/` | Excluded legacy implementation. Never import the shell bridge, app launcher or privileged display code. |
 | `app/build.gradle`, root Gradle wrapper and `app/sideload.jks` | Older root build. Its version, public test signer and packaging are unrelated to the current RC package. |
 | `integration/vela.rev`, `prepare.sh` and `merge.py` | Pin upstream Vela, compose the host, rewrite legacy defaults and fetch verified runtime inputs |
 | `vela/` | Generated v4 Gradle project. Recreate in a clean checkout after input changes. Preserve any local edits first. |
@@ -47,8 +46,8 @@ The first run checks source inputs, policy and geometry. Preparation runs tests 
 ## Workflow selection and delivery
 
 - [Integration CI](../.github/workflows/build.yml) compiles and tests without releasing an APK. Check the run for the exact commit.
-- [RC4 packaging](../.github/workflows/rc4-arm64.yml) records the device-test recipe. RC2 and RC3 workflows are historical snapshots. These versioned workflows trigger on edits to their own files. Do not edit an old workflow to trigger a new release.
-- For a requested successor APK, adapt a copy with a new name, trigger path, version, verification assertions and secure artifact delivery. Set the code above the latest released code. Use `-PcompactArm64` in the prepared project. The development defaults written by prepare.sh are not release metadata.
+- [Compact ARM64 verification](../.github/workflows/compact-arm64.yml) runs manually or on changes to that workflow on the integration branch. It checks the prepared host, assembles a temporary signed APK, checks its identity, ABI, compression, alignment, signature and standalone markers, and publishes no artifact. The workflow keeps RC4 metadata as a regression reference.
+- For a requested successor, set the version and matching assertions together. Use a code above the last released code, `-PcompactArm64` and the prepared project. Keep distribution signing and secure delivery separate from CI. Do not restore the retired one-off certificate workflows.
 - Keep private signing material outside Git. Never reuse historical transfer certificates or assume a previous ephemeral signer is available. Verify certificate continuity before advising an in-place update. Uninstalling clears app data.
 - Verify the final package identity, compressed DEX and ARM64-only native libraries, 16 KB alignment, APK signature, digest and size. Run `python3 integration/check_standalone.py --apk path/to/signed.apk` on the actual APK. This check supplements signature and alignment verification. Report deviations from RC4's 50.67 MiB.
 - RC4 disabled shrinking and skipped release lint. Run release lint and review projection AAR rights, upstream notices and Vela GPLv3 source obligations before public distribution.

@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from zipfile import ZipFile
 
-from check_standalone import check, check_apk
+from check_standalone import check, check_apk, check_sources
 
 
 class StandaloneTests(unittest.TestCase):
@@ -17,6 +17,16 @@ class StandaloneTests(unittest.TestCase):
                       b"Lapp/bridge/ShellBridge;", b"SplitUserService", b"HiddenApiBypass"):
             with self.subTest(value=value), self.assertRaises(SystemExit):
                 check("input", value)
+
+    def test_restored_legacy_tree(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            source = root / "app/src/main/java/bridge/ShellBridge.java"
+            source.parent.mkdir(parents=True)
+            (root / "app/aauto.gradle").touch()
+            source.write_text("class ShellBridge {}")
+            with self.assertRaisesRegex(SystemExit, "unexpected legacy marker"):
+                check_sources(root)
 
     def test_packaged_inputs(self):
         with tempfile.TemporaryDirectory() as folder:

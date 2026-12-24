@@ -1,6 +1,5 @@
 <resources>
     <string name="app_name" translatable="false">SplitScreenX</string>
     <string name="divider_description">Pane divider. Tap to stop active media.</string>
-    <string name="tile_label">Send to car</string>
     <string name="nav_unavailable">Action unavailable. Check the Waze session and logs.</string>
 </resources>

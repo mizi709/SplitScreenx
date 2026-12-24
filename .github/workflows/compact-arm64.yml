@@ -1,0 +1,77 @@
+name: Verify standalone Compact ARM64
+on:
+  workflow_dispatch:
+  push:
+    branches: [splitx-4.0-integrated]
+    paths: ['.github/workflows/compact-arm64.yml']
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: bash integration/prepare.sh
+      - run: bash integration/test.sh
+      - run: bash integration/test.sh
+      - working-directory: vela
+        run: |
+          cat > rc.gradle <<'EOF'
+          beforeProject { p ->
+            p.pluginManager.withPlugin("com.android.application") {
+              p.androidComponents.finalizeDsl { android ->
+                def release = android.buildTypes.getByName("release")
+                release.shrinkResources = false
+                release.minifyEnabled = false
+                release.signingConfig = null
+              }
+            }
+          }
+          EOF
+          bash gradlew --no-daemon --max-workers=2 -I rc.gradle -PappId=com.splitscreenx.auto.rc -PappVersionName=4.0.0-rc4 -PappVersionCode=43 -PcompactArm64 :app:assembleRelease -x lintVitalRelease
+          set -- app/build/outputs/apk/release/*.apk
+          test "$#" = 1
+          python3 - "$1" <<'PY'
+          import sys, zipfile
+          with zipfile.ZipFile(sys.argv[1]) as src, zipfile.ZipFile("compact.apk","w") as dst:
+              assert {n.split('/')[1] for n in src.namelist() if n.startswith("lib/") and n.endswith(".so")} == {"arm64-v8a"}
+              for entry in src.infolist():
+                  data=src.read(entry)
+                  entry.extra=b""
+                  if entry.filename.endswith((".dex", ".so")):
+                      entry.compress_type=zipfile.ZIP_DEFLATED
+                  dst.writestr(entry,data,compresslevel=9)
+          PY
+          bt="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | grep -E '^[0-9]+[.][0-9]+[.][0-9]+$' | sort -V | tail -1)"
+          "$bt/zipalign" -P 16 -f 4 compact.apk aligned.apk
+          trap 'rm -f "$RUNNER_TEMP/test.p12"' EXIT
+          export RC_PASS="$(openssl rand -hex 32)"
+          keytool -genkeypair -alias verify -keystore "$RUNNER_TEMP/test.p12" -storetype PKCS12 -storepass:env RC_PASS -keyalg RSA -keysize 3072 -validity 10000 -dname "CN=SplitScreenX CI verification"
+          "$bt/apksigner" sign --ks "$RUNNER_TEMP/test.p12" --ks-pass env:RC_PASS --out verified.apk aligned.apk
+          "$bt/apksigner" verify --verbose --print-certs verified.apk
+          "$bt/zipalign" -c -P 16 4 verified.apk
+          "$bt/aapt" dump badging verified.apk > info.txt
+          grep -E '^(package:|native-code:|sdkVersion:)' info.txt
+          grep -F "name='com.splitscreenx.auto.rc' versionCode='43' versionName='4.0.0-rc4'" info.txt
+          python3 ../integration/check_standalone.py --apk verified.apk
+          python3 - <<'PY'
+          from pathlib import Path
+          import zipfile
+          apk = Path("verified.apk")
+          with zipfile.ZipFile(apk) as z:
+              assert z.testzip() is None
+              for ext in (".dex", ".so"):
+                  items = [i for i in z.infolist() if i.filename.endswith(ext)]
+                  assert items and all(i.compress_type == zipfile.ZIP_DEFLATED for i in items)
+                  print(f"{len(items)} compressed {ext} files")
+          print(f"Compact ARM64 test package {apk.stat().st_size / 1048576:.2f} MiB")
+          PY
+          sha256sum verified.apk
+          rm -f verified.apk verified.apk.idsig

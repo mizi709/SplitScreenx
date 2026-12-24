@@ -34,7 +34,7 @@ RC4 menggunakan sijil ujian sementara. Semak sijil sebelum memasang kemas kini. 
 
 ## Panduan untuk Claude dan Codex
 
-Rujuk [panduan integrasi](integration/README.md) untuk urutan build penuh dan [SKILL.md](.claude/skills/android-auto-split/SKILL.md) untuk diagnosis. Kod lama dalam `app/src/main/java/` dikecualikan daripada RC4. Fail manifest dan sebahagian resource di bawah `app/src/main/` masih digunakan. Jangan aktifkan semula shell bridge atau jadikan Shizuku sebagai pilihan fallback.
+Rujuk [panduan integrasi](integration/README.md) untuk urutan build penuh dan [SKILL.md](.claude/skills/android-auto-split/SKILL.md) untuk diagnosis. Kod hos lama telah dibuang daripada branch integrasi. Fail manifest dan sebahagian resource di bawah `app/src/main/` masih digunakan. Jangan aktifkan semula shell bridge atau jadikan Shizuku sebagai pilihan fallback.
 
 ## Bina dan uji versi 4
 
@@ -51,6 +51,6 @@ bash integration/test.sh --merged
 
 Ujian pertama meliputi logik Java. Selepas `prepare.sh`, ujian turut menggunakan kod panel yang dijana. Edit input dalam [standalone](app/src/standalone/java/com/splitscreenx/auto/) dan [integration](integration/). Jalankan Gradle versi 4 dalam `vela/`. Build daripada root sahaja menghasilkan projek lama.
 
-Rujuk [workflow RC4](.github/workflows/rc4-arm64.yml) untuk parameter Compact ARM64, compression, zipalign dan signing. Workflow ini khusus untuk ujian RC4. Sijil pemindahan lama dan signing key sementara tidak boleh digunakan sebagai strategi kemas kini. Semak lint, lesen Vela dan hak pengedaran projection AAR sebelum release awam.
+Gunakan [Integration CI](.github/workflows/build.yml) untuk ujian kod dan [Compact ARM64](.github/workflows/compact-arm64.yml) untuk mengesahkan packaging. Workflow kedua menggunakan signing key sementara dan tidak menerbitkan APK. Semak lint, lesen Vela dan hak pengedaran projection AAR sebelum release awam.
 
 Jalankan `python3 integration/check_standalone.py --apk path/to/signed.apk` pada APK akhir. Semakan ini mencari penanda komponen legasi dalam manifest dan DEX. Sahkan juga tandatangan, alignment dan prestasi peranti secara berasingan.

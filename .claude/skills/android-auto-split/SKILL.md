@@ -7,7 +7,7 @@ description: Use for SplitScreenX Android Auto development, RC4 regression diagn
 
 Start from the current tip of `splitx-4.0-integrated` or work descended from it. RC4 (`72cc51e1e8490e4fb386341551c82572c06e022a`, code 43) is the minimum baseline. Preserve later changes. Read [AGENTS.md](../../../AGENTS.md) for the branch and test policy and [integration/README.md](../../../integration/README.md) for build steps.
 
-**Keep the app standalone without Shizuku.** Never introduce a shell bridge, root, privileged virtual displays, input injection, installer impersonation or host-validation workarounds. This also applies to optional dependencies and troubleshooting advice. The v2 stable branch and excluded phone-app host under `app/src/main/java/` are historical. Port useful logic in isolation.
+**Keep the app standalone without Shizuku.** Never introduce a shell bridge, root, privileged virtual displays, input injection, installer impersonation or host-validation workarounds. This also applies to optional dependencies and troubleshooting advice. The v2 host has been removed from the integration branch. Leave it in Git history. Port useful logic in isolation.
 
 ## Trace the actual v4 path
 

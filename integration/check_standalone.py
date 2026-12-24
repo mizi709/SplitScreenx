@@ -29,10 +29,9 @@ def scan_tree(path):
 
 def check_sources(root, merged=False):
     app = root / "app"
-    scan_tree(app / "src/standalone")
-    scan_tree(app / "src/main/res")
-    for name in ("src/main/AndroidManifest.xml", "aauto.gradle"):
-        check(name, (app / name).read_bytes())
+    # Check every source set, including a legacy tree accidentally restored by a merge.
+    scan_tree(app / "src")
+    check("aauto.gradle", (app / "aauto.gradle").read_bytes())
     project = root / "vela/app"
     if not (root / "vela").exists() and not merged:
         return
